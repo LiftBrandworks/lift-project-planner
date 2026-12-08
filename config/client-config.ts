@@ -11,60 +11,58 @@ export const plannerConfig: PlannerConfig = {
   },
   services: [
     {
-      id: "website-review",
-      title: "Website Review & Action Plan",
-      description:
-        "In-depth review with clear, actionable steps.",
-      price: "£250 / $320"
-    },
-    {
-      id: "seo-review",
-      title: "SEO Review & Setup",
-      description:
-        "Technical SEO audit and setup.",
-      price: "£400 / $520"
-    },
-    {
-      id: "copy-refresh",
-      title: "Content & Copy Refresh",
-      description:
-        "Stronger messaging that converts.",
-      price: "£500 / $650"
+      id: "landing-page",
+      title: "Build a new website",
+      description: "A custom landing page. Multi-page websites start at $2,600 / £2,000.",
+      price: "From $1,000 / £800"
     },
     {
       id: "site-update",
-      title: "Full Site Review & Update",
-      description:
-        "Deeper website review with hands-on improvements across layout, structure and content.",
-      price: "From £950 / $1,200"
-    },
-    {
-      id: "ecommerce",
-      title: "Squarespace Ecommerce Setup",
-      description:
-        "Online store setup with products, pages and checkout configured properly.",
-      price: "From £400 / $520"
-    },
-    {
-      id: "website-build",
-      title: "Full Website Build",
-      description:
-        "Custom Squarespace website built from scratch around the client’s business, goals and customers.",
-      price: "From £2,000 / $2,600"
+      title: "Improve your existing website",
+      description: "A focused design, content and layout refresh for one existing page.",
+      price: "From $650 / £500"
     },
     {
       id: "brand-website",
-      title: "Brand & Website Package",
-      description:
-        "Complete brand and website built from the ground up, including identity, messaging and custom Squarespace site.",
-      price: "From £2,800 / $3,600"
+      title: "Create your brand & website",
+      description: "A visual identity, core messaging and a custom landing page.",
+      price: "From $2,500 / £2,000"
+    },
+    {
+      id: "website-review",
+      title: "Website review & action plan",
+      description: "A review of your site with a prioritised plan for improvements.",
+      price: "From $320 / £250"
+    },
+    {
+      id: "website-build",
+      title: "Multi-page website",
+      description: "A planned sitemap, tailored page layouts and a clear route to enquiry.",
+      price: "From $2,600 / £2,000"
+    },
+    {
+      id: "seo-review",
+      title: "Search visibility support",
+      description: "Rob will review your search goals and confirm the scope.",
+      price: "Quoted after review"
+    },
+    {
+      id: "copy-refresh",
+      title: "Website copywriting",
+      description: "Rob will review the pages and the amount of writing you need.",
+      price: "Quoted after review"
+    },
+    {
+      id: "ecommerce",
+      title: "Ecommerce setup",
+      description: "Rob will scope your products, checkout and integrations.",
+      price: "Quoted after review"
     },
     {
       id: "not-sure",
-      title: "Project Scoping Review",
-      description:
-        "A focused first step to define the right scope, priorities and route before quoting the larger project.",
-      price: "Scope before quote"
+      title: "Project scoping",
+      description: "Rob will review your goals and recommend the right next step.",
+      price: "Quoted after review"
     }
   ],
   questions: [
@@ -77,7 +75,8 @@ export const plannerConfig: PlannerConfig = {
         { id: "google", label: "Get found better on Google" },
         { id: "copy", label: "Refresh my website copy" },
         { id: "ecommerce", label: "Set up ecommerce" },
-        { id: "new-site", label: "Build a new website" },
+        { id: "landing-page", label: "Build a single landing page" },
+        { id: "new-site", label: "Build a multi-page website" },
         { id: "brand-website", label: "Build a full brand and website" },
         { id: "not-sure", label: "I am not sure yet" }
       ]

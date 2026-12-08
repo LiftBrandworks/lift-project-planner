@@ -15,14 +15,6 @@ function getService(services: Service[], id: string) {
   return service;
 }
 
-function hasStrongBuildBudget(budget: string) {
-  return budget === "1500-3000" || budget === "3000-plus";
-}
-
-function hasLowerBuildBudget(budget: string) {
-  return budget === "under-500" || budget === "500-1500";
-}
-
 function uniqueExtras(extras: Service[], mainService: Service) {
   return extras
     .filter((service) => service.id !== mainService.id)
@@ -38,6 +30,7 @@ export function getRecommendation(
   config: PlannerConfig
 ): Recommendation {
   const services = config.services;
+  const landingPage = getService(services, "landing-page");
   const review = getService(services, "website-review");
   const seo = getService(services, "seo-review");
   const copy = getService(services, "copy-refresh");
@@ -73,22 +66,14 @@ export function getRecommendation(
     explanation =
       "You are focused on selling online, so the priority is getting products, pages and checkout set up properly in Squarespace.";
     extras.push(copy, seo);
-  } else if (
-    answers.need === "new-site" &&
-    hasStrongBuildBudget(answers.budget)
-  ) {
+  } else if (answers.need === "landing-page") {
+    mainService = landingPage;
+    explanation =
+      "A single landing page gives your offer, customer proof and enquiry form a clear home. Rob will confirm what fits your budget.";
+  } else if (answers.need === "new-site") {
     mainService = websiteBuild;
     explanation =
-      "You are ready for a new website and your budget range fits a full Squarespace build shaped around your goals and customers.";
-    extras.push(copy, seo);
-  } else if (
-    answers.need === "new-site" &&
-    hasLowerBuildBudget(answers.budget)
-  ) {
-    mainService = notSure;
-    explanation =
-      "A full new site may need phasing at this budget. The best first step is to scope the essentials, identify what can wait and shape a clean route into the right service.";
-    extras.push(review);
+      "A multi-page website gives your services and work their own pages. Rob will confirm the scope and whether the starting price fits your budget.";
   } else if (
     answers.need === "google" ||
     answers.priority === "visibility"
@@ -110,13 +95,10 @@ export function getRecommendation(
     explanation =
       "You want to understand what is working, what is getting in the way, and what to improve first. An action plan fits that perfectly.";
     extras.push(copy, seo);
-  } else if (
-    answers.need === "improve-existing" &&
-    hasStrongBuildBudget(answers.budget)
-  ) {
+  } else if (answers.need === "improve-existing") {
     mainService = siteUpdate;
     explanation =
-      "You already have a site and enough budget for hands-on improvements across layout, structure and content.";
+      "A single-page refresh can improve the design, content and enquiry route on an existing page. Rob will quote separately for wider changes.";
     extras.push(copy, seo);
   }
 
