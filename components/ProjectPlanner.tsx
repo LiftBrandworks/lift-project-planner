@@ -204,7 +204,6 @@ export function ProjectPlanner({ config, embedded = false }: { config: PlannerCo
                       <span>{service.description}</span>
                     </span>
                     <span className="service-price">
-                      <span>from</span>
                       <strong>{service.price}</strong>
                     </span>
                     <span className="service-arrow" aria-hidden="true">
