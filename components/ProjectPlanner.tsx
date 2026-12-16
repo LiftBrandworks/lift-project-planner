@@ -478,7 +478,7 @@ export function ProjectPlanner({
   embedded?: boolean;
 }) {
   const [a, setAnswers] = useState<Answers>({}),
-    [step, setStep] = useState(embedded ? "stage" : "landing"),
+    [step, setStep] = useState("landing"),
     [error, setError] = useState(""),
     [invalid, setInvalid] = useState(false),
     [busy, setBusy] = useState(false),
@@ -501,7 +501,8 @@ export function ProjectPlanner({
       defaults = preset(params);
     manuallySet.current = !!defaults.categories;
     setAnswers(defaults);
-    if (params.get("start") === "1" || defaults.categories) setStep("stage");
+    if (params.get("start") === "1" || (!embedded && defaults.categories))
+      setStep("stage");
     tracking.current = {
       source: embedded ? "Squarespace embed" : "Standalone planner",
     };

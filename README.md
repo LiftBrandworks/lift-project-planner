@@ -1,6 +1,6 @@
 # LIFT Brandworks growth planner
 
-Next.js / React / TypeScript. The root route opens the introduction. The existing /embed and /?start=1 entry points open the questionnaire. See squarespace.html for the Code Block for the home and contact pages. Keep the iframe domain aligned with the deployment, and allow its section to grow with the iframe. Preserve the existing frame-ancestors policy.
+Next.js / React / TypeScript. The root route and /embed open the same introduction. Embedded service and package links keep their selections behind the cover. Standalone links with valid preselected services or packages still start on step one. Use ?start=1 on either route to skip the cover. See squarespace.html for the Code Block for the home and contact pages. Keep the iframe domain aligned with the deployment, and allow its section to grow with the iframe. Preserve the existing frame-ancestors policy.
 
 ## Development and tests
 

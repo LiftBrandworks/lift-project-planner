@@ -143,6 +143,7 @@ test("Squarespace code block grows and shrinks", async ({
   await p.setViewportSize({ width: 390, height: 740 });
   await p.goto("/host?service=seo");
   const frame = p.frameLocator("#lift-project-planner");
+  await frame.locator(".intro button").click();
   await frame.locator(".card").first().click();
   const fit = async () =>
     expect
@@ -196,6 +197,19 @@ test("the widget keeps space above the first and subsequent steps at every width
   for (const width of [1366, 1024, 768, 390, 320]) {
     await p.setViewportSize({ width, height: 760 });
     await p.goto("/embed");
+    const startButton = p.getByRole("button", { name: /let.s get started/i });
+    await expect(startButton).toBeInViewport({ ratio: 1 });
+    await expect(p.locator(".areas h2")).toHaveCount(3);
+    await p.evaluate(() => document.fonts.ready);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      width,
+    );
+    await p.screenshot({
+      path: "test-results/cover-" + width + ".png",
+      fullPage: true,
+    });
+    await startButton.click();
+    await expect(p.locator("h1")).toBeFocused();
     await p.locator(".fields.stage").waitFor();
     const mobile = width <= 740;
     const top = async (locator: string) =>
@@ -250,6 +264,32 @@ test("the widget uses the site’s Lato 700 headings at desktop and mobile width
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+  }
+});
+test("the widget cover precedes step one and Back preserves the answers", async ({
+  page: p,
+}) => {
+  await p.goto("/embed?utm_campaign=cover");
+  const cover = p.locator(".intro");
+  await expect(cover.locator("h1")).toHaveAccessibleName(
+    /build your free growth plan/i,
+  );
+  await expect(p.locator("progress")).toHaveCount(0);
+  await cover.locator("button").press("Enter");
+  await expect(p.locator(".progress")).toContainText("Step 01 / 06");
+  await p.locator("#industry").fill("Retail");
+  await p.locator(".back").click();
+  await expect(cover.locator("h1")).toBeFocused();
+  await cover.locator("button").click();
+  await expect(p.locator("#industry")).toHaveValue("Retail");
+});
+test("explicit start still opens the questionnaire directly", async ({
+  page: p,
+}) => {
+  for (const route of ["/embed?start=1", "/?start=1"]) {
+    await p.goto(route);
+    await expect(p.locator(".fields.stage")).toBeVisible();
+    await expect(p.locator(".intro")).toHaveCount(0);
   }
 });
 test("intro and goals", async ({ page: p }) => {
@@ -633,6 +673,7 @@ test("narrow mobile preview distinguishes scope, budget, pricing and next steps 
 }) => {
   await p.setViewportSize({ width: 320, height: 640 });
   await p.goto("/embed?package=launch&support=marketing");
+  await p.locator(".intro button").click();
   await p.locator(".fields.stage").waitFor();
   await fill(p);
   await p.getByText("Launch a new website", { exact: true }).click();
@@ -715,20 +756,38 @@ test("Squarespace code block on a simulated cross-origin host supports the full 
         ),
       )
       .toBeLessThan(2);
+  // The sticky footer follows the parent viewport after each iframe resize.
+  // Check its final position before clicking so a layout change can't move it
+  // between pointer down and pointer up.
+  const advanceFrame = async () => {
+    await fits();
+    await expect
+      .poll(async () => {
+        const box = (await submit.boundingBox())!;
+        return box.y >= 0 && box.y + box.height <= 741;
+      })
+      .toBe(true);
+    await submit.click();
+  };
+  await expect(f.locator(".intro")).toBeVisible();
+  await fits();
+  await f.locator(".intro button").click();
+  await expect(f.locator(".fields.stage")).toBeVisible();
+  await fits();
   await f.locator(".card").first().click();
   await f.locator("#country").fill("UK");
   await f.locator("#industry").fill("Retail");
-  await submit.click();
+  await advanceFrame();
   await f.getByText("Launch a new website", { exact: true }).click();
-  await submit.click();
+  await advanceFrame();
   for (const id of ["categories", "branding", "marketing", "approach"]) {
     await expect(f.locator(".fields." + id)).toBeVisible();
-    await submit.click();
+    await advanceFrame();
   }
   await f.locator("#initialGBP").selectOption("0");
   await f.locator("#monthlyGBP").selectOption("0");
   await f.locator("#time").selectOption("three");
-  await submit.click();
+  await advanceFrame();
   await expect(f.locator(".sequence")).toContainText("homepage wireframe");
   await fits();
   await f.locator(".preview-services summary").click();
@@ -742,18 +801,18 @@ test("Squarespace code block on a simulated cross-origin host supports the full 
       })
       .toBe(true);
   }
-  await submit.click();
+  await advanceFrame();
   await f.locator("#name").fill("Test Example");
   await f.locator("#businessName").fill("Retail Demo");
   await f.locator("#email").fill("example@example.invalid");
-  await submit.click();
+  await advanceFrame();
   await f
     .locator(".summary summary")
     .filter({ hasText: /budget and timing/ })
     .click();
   await f.getByRole("button", { name: /Edit What budget/ }).click();
   await f.locator("#initialGBP").selectOption("1");
-  await submit.click();
+  await advanceFrame();
   await expect(
     f.getByRole("heading", { name: "Review your answers" }),
   ).toBeVisible();
@@ -765,7 +824,7 @@ test("Squarespace code block on a simulated cross-origin host supports the full 
   await fits();
   await f.locator(".review-plan summary").first().click();
   await fits();
-  await submit.click();
+  await advanceFrame();
   await expect(f.locator(".result")).toContainText("Preview only");
   await f.getByText("Preview Rob’s enquiry", { exact: true }).click();
   await expect(f.locator("pre")).toContainText("local-frame");

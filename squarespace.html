@@ -1,8 +1,18 @@
 <div id="lift-growth-plan">
+<style>
+  .fluid-engine:not(.is-editing):has(#lift-growth-plan):not(:has(.fe-block ~ .fe-block)) {
+    display: block !important;
+  }
+  .page-section:has(#lift-growth-plan):not(:has(.fe-block ~ .fe-block)) > .content-wrapper {
+    padding-block: 0 !important;
+  }
+  #lift-growth-plan { width: 100%; background: #252525; }
+</style>
 <iframe id="lift-project-planner" title="Build your free growth plan" width="100%" height="640" scrolling="no" style="display:block;border:0;width:100%;overflow:hidden"></iframe>
 <script>
 (function () {
-  const frame = document.currentScript.previousElementSibling;
+  const frame = document.getElementById("lift-project-planner");
+  if (!frame || frame.hasAttribute("src")) return;
   const url = new URL("https://lift-project-planner.vercel.app/embed");
   const query = new URLSearchParams(location.search);
   const allowed = ["service","services","category","categories","package","support","utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id","gclid","fbclid","gbraid","wbraid","msclkid"];
