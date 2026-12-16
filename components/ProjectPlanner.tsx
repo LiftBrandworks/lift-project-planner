@@ -39,16 +39,6 @@ type Result = {
   preview?: { admin: string; customer: string };
 };
 const pad = (n: number) => String(n).padStart(2, "0");
-function Wordmark() {
-  return (
-    <div className="brand">
-      <img alt="" width="44" height="43" src="/balloon.png" />
-      <span>
-        LIFT <b>Brandworks</b>
-      </span>
-    </div>
-  );
-}
 function Arrow() {
   return <span aria-hidden="true">→</span>;
 }
@@ -308,7 +298,7 @@ function Results({
   return (
     <article className="result">
       <header>
-        <Wordmark />
+        <h1 tabIndex={-1}>Your personalised growth plan</h1>
         {p.pkg && (
           <img src={"/" + p.pkg + ".png"} alt="" width="82" height="82" />
         )}
@@ -318,7 +308,6 @@ function Results({
           Preview only · No emails sent or conversion recorded.
         </p>
       )}
-      <h1 tabIndex={-1}>Your personalised growth plan</h1>
       <p>Hi {p.firstName}, here’s our recommendation.</p>
       <p>{p.summary}</p>
       <p className="reference">Plan reference · {id}</p>
@@ -667,7 +656,6 @@ export function ProjectPlanner({
       ) : step === "landing" ? (
         <section className="intro">
           <div>
-            <Wordmark />
             <h1 tabIndex={-1}>
               Build your
               <br />
@@ -707,7 +695,6 @@ export function ProjectPlanner({
       ) : (
         <div className="consultation">
           <aside>
-            <Wordmark />
             <div className="progress">
               <div>
                 <span>{"Step " + pad(section) + " / 06"}</span>

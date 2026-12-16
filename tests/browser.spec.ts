@@ -143,6 +143,19 @@ test("Squarespace code block grows and shrinks", async ({
   await p.setViewportSize({ width: 390, height: 740 });
   await p.goto("/host?service=seo");
   const frame = p.frameLocator("#lift-project-planner");
+  await expect(frame.locator("body")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await expect(frame.locator("main")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  expect(
+    await frame
+      .locator("main")
+      .evaluate((el) => getComputedStyle(el, "::before").content),
+  ).toBe("none");
   await frame.locator(".intro button").click();
   await frame.locator(".card").first().click();
   const fit = async () =>
@@ -158,7 +171,7 @@ test("Squarespace code block grows and shrinks", async ({
   const frameTop = async (selector: string) =>
     (await frame.locator(selector).boundingBox())!.y -
     (await p.locator("iframe").boundingBox())!.y;
-  expect(await frameTop(".brand")).toBeGreaterThanOrEqual(24);
+  expect(await frameTop(".progress")).toBeGreaterThanOrEqual(24);
   await p.setViewportSize({ width: 1280, height: 800 });
   await fit();
   expect(await frameTop(".consultation")).toBeGreaterThanOrEqual(32);
@@ -269,7 +282,7 @@ test("the widget keeps space above the first and subsequent steps at every width
     const mobile = width <= 740;
     const top = async (locator: string) =>
       (await p.locator(locator).boundingBox())!.y;
-    const gap = () => top(mobile ? ".brand" : ".consultation");
+    const gap = () => top(mobile ? ".progress" : ".consultation");
     const start = await gap();
     expect(start).toBeGreaterThanOrEqual(mobile ? 24 : 32);
     expect(start).toBeLessThanOrEqual(64);
@@ -313,7 +326,7 @@ test("the widget uses the site’s Lato 700 headings at desktop and mobile width
       await expect(h).toHaveCSS("font-family", /^Lato,/);
       await expect(h).toHaveCSS("font-weight", "700");
     }
-    await expect(p.locator(".brand")).toHaveCSS("font-weight", "800");
+    await expect(p.locator(".brand, img[src='/balloon.png']")).toHaveCount(0);
     expect(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -325,7 +338,7 @@ test("planner headings and balloon pattern adapt to screen size and reduced moti
   page: p,
 }) => {
   for (const [width, cover, tile, question] of [
-    [1366, 68, 432, 39.614],
+    [1366, 68, 409.8, 39.614],
     [390, 39, 264, 24],
   ]) {
     await p.setViewportSize({ width, height: 800 });
@@ -925,4 +938,27 @@ test("Squarespace code block on a simulated cross-origin host supports the full 
   expect(
     await p.evaluate(() => Reflect.get(window, "dataLayer")),
   ).toBeUndefined();
+});
+
+test("the brand gold, honeycomb, card lift and motion preference work together", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 1366, height: 850 });
+  await p.goto("/embed");
+  const start = p.locator(".intro button");
+  await expect(start).toHaveCSS("background-color", "rgb(223, 185, 92)");
+  await expect(start).toHaveCSS("background-image", /honeycomb-button/);
+  await expect(p.locator(".areas section").first()).toHaveCSS(
+    "background-image",
+    /honeycomb/,
+  );
+  await start.click();
+  const card = p.locator(".card").first();
+  await expect(card).toHaveCSS("background-image", /honeycomb/);
+  await card.hover();
+  await expect(card).toHaveCSS("translate", "none");
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(card).toHaveCSS("translate", "0px -3px");
+  await card.click();
+  await expect(card.locator("input")).toBeChecked();
 });

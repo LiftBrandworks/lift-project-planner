@@ -71,7 +71,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
   };
   const link = conversation(id);
   const heading = (s: string) =>
-    '<h2 style="font-size:16px;text-transform:uppercase;border-top:2px solid #D2B174;padding-top:18px;margin-top:28px">' +
+    '<h2 style="font-size:16px;text-transform:uppercase;border-top:2px solid #DFB95C;padding-top:18px;margin-top:28px">' +
     escape(s) +
     "</h2>";
   const paragraph = (s: string) => (s ? "<p>" + escape(s) + "</p>" : "");
@@ -88,7 +88,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
       "Rob Allen · LIFT Brandworks",
     ].join("\n\n"),
     html:
-      '<div style="background:#f4f3ef;padding:16px"><div style="margin:auto;max-width:600px;background:white;font:16px/1.55 Arial,sans-serif;color:#252525"><div style="padding:28px;background:#252525;color:#D2B174;letter-spacing:3px;font-weight:bold">LIFT BRANDWORKS</div><div style="padding:28px"><h1 style="font-size:28px;line-height:1.1">YOUR PERSONALISED GROWTH PLAN</h1>' +
+      '<div style="background:#f4f3ef;padding:16px"><div style="margin:auto;max-width:600px;background:white;font:16px/1.55 Arial,sans-serif;color:#252525"><div style="padding:28px;background:#252525;color:#DFB95C;letter-spacing:3px;font-weight:bold">LIFT BRANDWORKS</div><div style="padding:28px"><h1 style="font-size:28px;line-height:1.1">YOUR PERSONALISED GROWTH PLAN</h1>' +
       paragraph("Hi " + p.firstName + ", here’s our recommendation.") +
       paragraph(p.summary) +
       paragraph("Plan reference · " + id) +
@@ -123,7 +123,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
       "</ol>" +
       heading("What happens next") +
       paragraph(p.next) +
-      '<a style="display:inline-block;background:#D2B174;color:#252525;padding:14px;font-weight:bold" href="' +
+      '<a style="display:inline-block;background:#DFB95C;color:#252525;padding:14px;font-weight:bold" href="' +
       escape(link) +
       '">Arrange a conversation with Rob →</a>' +
       paragraph("Rob Allen\nFounder · LIFT Brandworks") +
