@@ -191,6 +191,61 @@ test("Squarespace code block grows and shrinks", async ({
   await expect(frame.locator(".on")).toContainText("Marketing");
   await fit();
 });
+test("portrait tablet users can tap Next on a long embedded service screen", async ({
+  browser,
+  baseURL,
+}) => {
+  const p = await browser.newPage({
+    viewport: { width: 768, height: 1024 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const html = readFileSync("squarespace.html", "utf8").replace(
+      "https://lift-project-planner.vercel.app",
+      baseURL!,
+    );
+    await p.route("**/tablet", (r) =>
+      r.fulfill({
+        contentType: "text/html",
+        body:
+          '<meta name="viewport" content="width=device-width"><header style="height:74px"></header>' +
+          html,
+      }),
+    );
+    await p.goto(baseURL + "/tablet");
+    const f = p.frameLocator("#lift-project-planner");
+    const next = f.locator("footer [type=submit]");
+    await f.locator(".intro button").tap();
+    await f.locator(".card").first().tap();
+    await f.locator("#industry").fill("Retail");
+    await f.locator("#country").fill("UK");
+    await next.press("Enter");
+    await f.getByText("Launch a new website", { exact: true }).tap();
+    await next.press("Enter");
+    await f.locator(".fields.categories").waitFor();
+    await next.press("Enter");
+    await f.getByText("New website", { exact: true }).tap();
+    await f.locator("#website").waitFor();
+    await expect
+      .poll(async () => (await p.locator("iframe").boundingBox())!.height)
+      .toBeGreaterThan(1100);
+    for (const y of [0, 170]) {
+      await p.evaluate((top) => window.scrollTo(0, top), y);
+      await expect
+        .poll(async () => {
+          const box = (await next.boundingBox())!;
+          return box.y + box.height > 910 && box.y + box.height <= 1024;
+        })
+        .toBe(true);
+    }
+    const box = (await next.boundingBox())!;
+    await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(f.locator(".fields.approach")).toBeVisible();
+  } finally {
+    await p.close();
+  }
+});
 test("the widget keeps space above the first and subsequent steps at every width", async ({
   page: p,
 }) => {

@@ -20,7 +20,7 @@ export function EmbedResizeBridge() {
     };
     // A full-height iframe has no internal scroll. Follow the visible portion
     // of its questions so the mobile action bar also tracks parent scrolling.
-    const mobile = window.matchMedia("(max-width:740px)");
+    const mobile = window.matchMedia("(max-width:900px)");
     const visible = new Map<Element, number>();
     const edges = new IntersectionObserver(
       (entries) => {

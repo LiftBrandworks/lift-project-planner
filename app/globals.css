@@ -756,7 +756,19 @@ pre {
     scroll-margin-bottom: 96px;
   }
 }
-@media (max-width: 740px) {
+@media (740px < width <= 900px) {
+  .sheet :is(.card, input, select, textarea, summary) {
+    scroll-margin-bottom: 96px;
+  }
+  footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background: white;
+    padding-block: 12px max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 900px) {
   .framed footer {
     bottom: var(--frame-offset, 0px);
   }
@@ -765,7 +777,7 @@ pre {
 .frame-end {
   display: none;
 }
-@media (max-width: 740px) {
+@media (max-width: 900px) {
   .framed .sheet {
     position: relative;
   }
