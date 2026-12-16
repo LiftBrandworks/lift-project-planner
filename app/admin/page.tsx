@@ -69,8 +69,8 @@ export default function AdminPage() {
         ) : (
           <div className="stack">
             <p className="muted">
-              Showing submissions saved in this browser. Connect a database when
-              you are ready to manage leads across devices.
+              Legacy submissions saved in this browser. New growth plans are sent
+              directly to the studio inbox.
             </p>
             {sortedSubmissions.length === 0 ? (
               <p>No submissions have been saved yet.</p>

@@ -40,23 +40,42 @@ export type Recommendation = {
   nextStep: string;
 };
 
-export type PlannerConfig = {
-  businessName: string;
-  primaryColour: string;
-  accentColour: string;
-  landing: {
-    heading: string;
-    subheading: string;
-    buttonLabel: string;
-  };
-  services: Service[];
-  questions: Question[];
-};
-
 export type StoredSubmission = {
   id: string;
   createdAt: string;
   answers: PlannerAnswers;
   contact: ContactDetails;
   recommendation: Recommendation;
+};
+// StoredSubmission above describes legacy records in the browser-only admin view.
+export type Answers = Record<string, string | string[]>;
+export type Field = {
+  id: string;
+  label: string;
+  kind:
+    | "single"
+    | "multi"
+    | "text"
+    | "textarea"
+    | "email"
+    | "tel"
+    | "url"
+    | "budget"
+    | "select";
+  options?: Record<string, string>;
+  optional?: boolean;
+  hint?: string;
+  autoComplete?: string;
+};
+export type Page = {
+  id: string;
+  section: number;
+  title: string;
+  fields: Field[];
+  note?: string;
+};
+export type Submission = {
+  id: string;
+  answers: Answers;
+  tracking: Record<string, string>;
 };

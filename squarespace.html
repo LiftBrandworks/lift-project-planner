@@ -1,0 +1,30 @@
+<div id="lift-growth-plan">
+<iframe id="lift-project-planner" title="Build your free growth plan" width="100%" height="640" scrolling="no" style="display:block;border:0;width:100%;overflow:hidden"></iframe>
+<script>
+(function () {
+  const frame = document.currentScript.previousElementSibling;
+  const url = new URL("https://lift-project-planner.vercel.app/embed");
+  const query = new URLSearchParams(location.search);
+  const allowed = ["service","services","category","categories","package","support","utm_source","utm_medium","utm_campaign","utm_term","utm_content","utm_id","gclid","fbclid","gbraid","wbraid","msclkid"];
+  allowed.forEach(key => query.getAll(key).forEach(value => url.searchParams.append(key, value)));
+  url.searchParams.set("source", "Squarespace " + location.pathname);
+  if (document.referrer) url.searchParams.set("referrer", new URL(document.referrer).origin);
+  const seen = new Set();
+  window.addEventListener("message", function (event) {
+    if (event.origin !== url.origin || event.source !== frame.contentWindow || !event.data) return;
+    const {type,height,id} = event.data;
+    if (type === "project-planner:resize" && Number.isFinite(height) && height > 0) {
+      frame.style.height = Math.ceil(height) + "px";
+    }
+    if (type === "project-planner:step" && frame.getBoundingClientRect().top < 0) {
+      window.scrollBy(0, frame.getBoundingClientRect().top - 80);
+    }
+    if (type === "project-planner:submitted" && id && !seen.has(id)) {
+      seen.add(id);
+      (window.dataLayer = window.dataLayer || []).push({event:"generate_lead",event_id:id,lead_source:"growth_planner"});
+    }
+  });
+  frame.src = url.href;
+})();
+</script>
+</div>

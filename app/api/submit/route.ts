@@ -1,80 +1,59 @@
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
-import { plannerConfig } from "@/config/client-config";
+import { campaignKeys } from "@/config/client-config";
+import { clean, flow, valid } from "@/lib/flow";
 import { getRecommendation } from "@/lib/recommendation";
-import type { StoredSubmission } from "@/types/planner";
+import { sendPlan, messages, receipt } from "@/lib/mail";
+import type { Submission } from "@/types/planner";
 
 export const runtime = "nodejs";
-
-type Message = { to: string; subject: string; text: string; replyTo: string };
-
-async function deliver(message: Message, key: string) {
-  const env = process.env;
-  if (env.RESEND_API_KEY) {
-    const result = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": key
-      },
-      body: JSON.stringify({
-        from: env.LEAD_EMAIL_FROM || "Project Planner <onboarding@resend.dev>",
-        to: [message.to], subject: message.subject, text: message.text, reply_to: message.replyTo
-      })
-    });
-    return result.ok;
-  }
-  const from = env.SMTP_FROM || env.LEAD_EMAIL_FROM;
-  if (!from || !env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) return false;
-  const port = Number(env.SMTP_PORT || 587);
-  const smtp = nodemailer.createTransport({
-    host: env.SMTP_HOST, port, secure: port === 465,
-    auth: {user: env.SMTP_USER, pass: env.SMTP_PASS}
-  });
-  await smtp.sendMail({from, ...message});
-  return true;
-}
-
 export async function POST(request: Request) {
-  const data: StoredSubmission | null = await request.json().catch(() => null);
-  const invalid = () => NextResponse.json({emailSent: false}, {status: 400});
-  if (!data?.contact || !data.answers || typeof data.id !== "string" ||
-      !/^[a-f\d-]{36}$/i.test(data.id)) return invalid();
-  const {contact, answers} = data;
-  if (![contact.name, contact.businessName, contact.email, contact.websiteUrl, contact.notes]
-      .every(value => typeof value === "string" && value.length <= 5000) ||
-      !contact.name.trim() || !contact.businessName.trim() ||
-      !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact.email)) return invalid();
-
-  const details: string[] = [];
-  for (const question of plannerConfig.questions) {
-    const answer = answers[question.id];
-    const values = question.type === "multi" ? answer : [answer];
-    if (!Array.isArray(values) || !values.length || values.length > question.options.length) return invalid();
-    const labels = values.map(id => question.options.find(option => option.id === id)?.label);
-    if (labels.some(label => !label)) return invalid();
-    details.push(`${question.title} ${labels.join(", ")}`);
+  const invalid = () =>
+    NextResponse.json({ emailSent: false }, { status: 400 });
+  if (!request.headers.get("content-type")?.includes("application/json"))
+    return invalid();
+  const input: Submission & { proof?: string } = await request
+    .json()
+    .catch(() => null);
+  if (
+    !input?.answers ||
+    typeof input.answers !== "object" ||
+    typeof input.id !== "string" ||
+    !/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(input.id)
+  )
+    return invalid();
+  const answers = clean(input.answers);
+  if (
+    !flow(answers).every((page) => page.fields.every((f) => valid(f, answers)))
+  )
+    return invalid();
+  const tracking: Record<string, string> = { source: "Growth planner" };
+  for (const k of campaignKeys) {
+    const v = input.tracking?.[k];
+    if (typeof v === "string" && v)
+      tracking[k] = v.replace(/[\n\r]/g, " ").slice(0, 300);
   }
-  const rec = getRecommendation(answers, plannerConfig);
-  const recommendation = [rec.mainService.title, rec.mainService.price, rec.explanation].join("\n");
+  const data = { id: input.id, answers, tracking },
+    plan = getRecommendation(answers);
+  if (
+    process.env.VERCEL_ENV === "preview" ||
+    (!process.env.VERCEL && process.env.PLANNER_SANDBOX === "1")
+  ) {
+    const mail = messages(data, plan, "preview@example.invalid");
+    return NextResponse.json({
+      sandbox: true,
+      emailSent: false,
+      visitorEmailSent: false,
+      plan,
+      preview: { admin: mail.admin.text, customer: mail.customer.html },
+    });
+  }
   const inbox = process.env.LEAD_EMAIL_TO;
-  if (!inbox) return NextResponse.json({emailSent: false}, {status: 503});
-  const brief = [contact.name, contact.businessName, contact.email, contact.websiteUrl, ...details,
-    contact.notes, recommendation, ...rec.extras.map(extra => `Optional: ${extra.title} — ${extra.price}`)]
-    .filter(Boolean).join("\n\n");
-  let emailSent = false;
-  let visitorEmailSent = false;
-  try {
-    emailSent = await deliver({to: inbox, replyTo: contact.email, subject: "New Project Planner brief", text: brief}, `brief-${data.id}`);
-    if (emailSent) {
-      visitorEmailSent = await deliver({
-        to: contact.email, replyTo: inbox, subject: "Your website project starting point",
-        text: ["Thanks for sharing your project with Lift Brandworks.", "Based on your answers, I’d start here:",
-          recommendation, "This is an initial estimate. I’ll review your brief and follow up to confirm the scope and price. You can reply directly to this email.",
-          "Warm regards,\nRob\nLift Brandworks"].join("\n\n")
-      }, `estimate-${data.id}`);
-    }
-  } catch { /* Report which delivery was accepted, including partial delivery. */ }
-  return NextResponse.json({emailSent, visitorEmailSent}, {status: emailSent ? 200 : 503});
+  if (!inbox) return NextResponse.json({ emailSent: false }, { status: 503 });
+  const result = await sendPlan(data, plan, inbox, undefined, input.proof);
+  if (!result.emailSent || !result.visitorEmailSent)
+    return NextResponse.json(
+      { ...result, proof: result.emailSent ? receipt(data) : undefined },
+      { status: 503 },
+    );
+  return NextResponse.json({ ...result, plan });
 }

@@ -3,8 +3,8 @@ import { EmbedResizeBridge } from "@/components/EmbedResizeBridge";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Project Planner for Lift Brandworks",
-  description: "A responsive project planning widget for website service enquiries."
+  title: "Build your free growth plan | LIFT Brandworks",
+  description: "Personalised advice on branding, websites, marketing, AI and automation from Rob Allen."
 };
 
 export default function RootLayout({

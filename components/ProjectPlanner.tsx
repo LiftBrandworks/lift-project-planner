@@ -1,540 +1,626 @@
 "use client";
-
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { getRecommendation } from "@/lib/recommendation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  ContactDetails,
-  PlannerAnswers,
-  PlannerConfig,
-  Question,
-  StoredSubmission
-} from "@/types/planner";
+  campaignKeys,
+  order,
+  packages,
+  plannerConfig,
+  type Package,
+} from "@/config/client-config";
+import {
+  clean,
+  currency,
+  display,
+  flow,
+  list,
+  money,
+  preset,
+  sections,
+  suggest,
+  valid,
+  value,
+} from "@/lib/flow";
+import { conversation, type Plan } from "@/lib/recommendation";
+import type { Answers, Field, Submission } from "@/types/planner";
 
-type PlannerStage = "landing" | "questions" | "contact" | "sent";
-
-const emptyAnswers: PlannerAnswers = {
-  need: "",
-  website: "",
-  priority: "",
-  assets: [],
-  budget: ""
+type Result = {
+  plan: Plan;
+  sandbox?: boolean;
+  preview?: { admin: string; customer: string };
 };
-
-const emptyContact: ContactDetails = {
-  name: "",
-  businessName: "",
-  email: "",
-  websiteUrl: "",
-  notes: ""
-};
-
-const storageKey = "lift-project-planner-submissions";
-const stepLabels = [
-  "Your Business",
-  "Your Goals",
-  "Website Needs",
-  "Add-Ons",
-  "Your Details"
-];
-
-const serviceIcons = ["store", "search", "edit"];
-const trustItems = [
-  { icon: "shield", label: "No obligation" },
-  { icon: "clock", label: "Takes 2 minutes" },
-  { icon: "lock", label: "Your details are safe" }
-];
-
-export function ProjectPlanner({ config, embedded = false }: { config: PlannerConfig; embedded?: boolean }) {
-  const [stage, setStage] = useState<PlannerStage>(embedded ? "questions" : "landing");
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [answers, setAnswers] = useState<PlannerAnswers>(emptyAnswers);
-  const [contact, setContact] = useState<ContactDetails>(emptyContact);
-  const [isSending, setIsSending] = useState(false);
-
-  const [sendError, setSendError] = useState("");
-  const [copySent, setCopySent] = useState(false);
-  const pending = useRef(false);
-  const requestKey = useRef("");
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("start") === "1") {
-      setStage("questions");
-    }
-  }, []);
-
-  const currentQuestion = config.questions[questionIndex];
-  const totalSteps = config.questions.length;
-  const activeStep =
-    stage === "questions" ? questionIndex + 1 : stage === "landing" ? 1 : totalSteps;
-  const recommendation = useMemo(
-    () => getRecommendation(answers, config),
-    [answers, config]
+const pad = (n: number) => String(n).padStart(2, "0");
+function Wordmark() {
+  return (
+    <div className="brand">
+      <img alt="" width="44" height="43" src="/balloon.png" />
+      <span>
+        LIFT <b>Brandworks</b>
+      </span>
+    </div>
   );
-
-  function setSingleAnswer(question: Question, value: string) {
-    requestKey.current = "";
-    setAnswers((current) => ({ ...current, [question.id]: value }));
-    goNext();
+}
+function Arrow() {
+  return <span aria-hidden="true">→</span>;
+}
+function Question({
+  f,
+  a,
+  set,
+  showError,
+}: {
+  f: Field;
+  a: Answers;
+  set: (v: string | string[]) => void;
+  showError: boolean;
+}) {
+  const multi = f.kind === "multi",
+    error = showError && !valid(f, a);
+  const attrs = {
+    id: f.id,
+    name: f.id,
+    autoComplete: f.autoComplete,
+    required: !f.optional,
+    "aria-invalid": error,
+    "aria-describedby": error ? f.id + "-error" : undefined,
+  };
+  const label = (
+    <>
+      {f.label}
+      {f.optional && <small> (optional)</small>}
+    </>
+  );
+  const msg = error && (
+    <span role="alert" className="error" id={attrs["aria-describedby"]}>
+      {f.kind === "url"
+        ? "Enter a website like example.com."
+        : f.kind === "email"
+          ? "Enter a valid email address."
+          : f.kind === "budget"
+            ? "Enter a positive amount using numbers only, or leave this blank."
+            : "Please complete this answer."}
+    </span>
+  );
+  if (f.kind === "single" || multi)
+    return (
+      <fieldset>
+        <legend className="sr">{f.label}</legend>
+        {multi && <div className="helper">Select all that apply</div>}
+        <div className={"choices " + f.id}>
+          {Object.entries(f.options!).map(([id, text], i) => {
+            const checked = multi ? list(a, f.id).includes(id) : a[f.id] === id;
+            const pkg =
+              f.id === "package" && Object.hasOwn(packages, id)
+                ? packages[id as Package]
+                : null;
+            const rate =
+              pkg && plannerConfig.pricing[currency(a)].rates[id as Package];
+            const category = f.id === "categories";
+            return (
+              <label key={id} className={"card" + (checked ? " on" : "")}>
+                <input
+                  type={multi ? "checkbox" : "radio"}
+                  name={f.id}
+                  value={id}
+                  checked={checked}
+                  onChange={() => {
+                    if (!multi) return set(id);
+                    const was = list(a, f.id);
+                    set(
+                      checked
+                        ? was.filter((x) => x !== id)
+                        : id === "unsure"
+                          ? [id]
+                          : [...was.filter((x) => x !== "unsure"), id],
+                    );
+                  }}
+                />
+                {category && <strong>{pad(i + 1)}</strong>}
+                {pkg && (
+                  <img src={"/" + id + ".png"} alt="" width="44" height="44" />
+                )}
+                <span>
+                  {text}
+                  {pkg && (
+                    <small>
+                      {rate
+                        ? "From " + money(rate, currency(a))
+                        : "Bespoke pricing"}{" "}
+                      · {pkg.includes.slice(0, 2).join(", ")}
+                    </small>
+                  )}
+                  {category &&
+                    suggest(a).includes(id as (typeof order)[number]) && (
+                      <small>Suggested for you</small>
+                    )}
+                </span>
+                <i aria-hidden="true">{checked ? "✓" : ""}</i>
+              </label>
+            );
+          })}
+        </div>
+        {msg}
+      </fieldset>
+    );
+  return (
+    <div className={"field " + f.kind}>
+      <label htmlFor={f.id}>{label}</label>
+      {f.kind === "select" ? (
+        <select
+          {...attrs}
+          value={value(a, f.id)}
+          onChange={(e) => set(e.target.value)}
+        >
+          <option value="">Choose an option</option>
+          {Object.entries(f.options!).map(([id, text]) => (
+            <option key={id} value={id}>
+              {text}
+            </option>
+          ))}
+        </select>
+      ) : f.kind === "textarea" ? (
+        <textarea
+          {...attrs}
+          rows={3}
+          maxLength={2000}
+          placeholder={f.hint}
+          value={String(a[f.id] ?? "")}
+          onChange={(e) => set(e.target.value)}
+        />
+      ) : (
+        <input
+          {...attrs}
+          list={f.id === "country" ? "countries" : undefined}
+          type={["email", "tel"].includes(f.kind) ? f.kind : "text"}
+          inputMode={
+            f.kind === "budget"
+              ? "decimal"
+              : f.kind === "url"
+                ? "url"
+                : undefined
+          }
+          maxLength={254}
+          placeholder={f.hint}
+          value={String(a[f.id] ?? "")}
+          onChange={(e) => set(e.target.value)}
+        />
+      )}
+      {f.id === "country" && (
+        <datalist id="countries">
+          {[
+            "United Kingdom",
+            "United States",
+            "Canada",
+            "Australia",
+            "Ireland",
+            "New Zealand",
+            "France",
+            "Germany",
+            "Spain",
+            "United Arab Emirates",
+          ].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </datalist>
+      )}
+      {msg}
+    </div>
+  );
+}
+function Results({ result, id }: { result: Result; id: string }) {
+  const { plan: p, preview } = result;
+  return (
+    <article className="result">
+      <header>
+        <Wordmark />
+        {p.pkg && (
+          <img src={"/" + p.pkg + ".png"} alt="" width="82" height="82" />
+        )}
+      </header>
+      {preview && (
+        <p className="notice">
+          Review preview · No emails sent or conversion recorded.
+        </p>
+      )}
+      <h1 tabIndex={-1}>Your personalised growth plan</h1>
+      <p>
+        {p.firstName}, here’s where we’d start with{" "}
+        <strong>{p.business}</strong>.
+      </p>
+      <p>{p.objectives}</p>
+      <div className="columns">
+        <div>
+          <h2>{p.title}</h2>
+          <p>{p.why}</p>
+          {p.phase && <p className="notice">{p.phase}</p>}
+          {p.includes.length > 0 && (
+            <>
+              <h3>Package includes</h3>
+              <p>{p.includes.join(" · ")}</p>
+            </>
+          )}
+          <h3>Your priorities</h3>
+          <p>{p.names.join(" · ")}</p>
+          {p.notes.map((s) => (
+            <p key={s}>{s}</p>
+          ))}
+        </div>
+        <div className="costs">
+          <h2>Indicative investment</h2>
+          {Object.entries(p.costs).map(([key, v]) => (
+            <div key={key}>
+              <h3>{key}</h3>
+              {v}
+            </div>
+          ))}
+          <p>{p.disclaimer}</p>
+        </div>
+      </div>
+      <h2>Three practical next steps</h2>
+      <ol>
+        {p.tips.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+      <h2>What happens next</h2>
+      <p>{p.next}</p>
+      <a className="primary-button" href={conversation(id)}>
+        Arrange a conversation with Rob <Arrow />
+      </a>
+      {preview && (
+        <>
+          <details>
+            <summary>Preview customer email</summary>
+            <iframe
+              sandbox=""
+              title="Customer email"
+              srcDoc={preview.customer}
+            />
+          </details>
+          <details>
+            <summary>Preview Rob’s enquiry</summary>
+            <pre>{preview.admin}</pre>
+          </details>
+        </>
+      )}
+    </article>
+  );
+}
+function conversion(id: string) {
+  const event = {
+    event: "generate_lead",
+    event_id: id,
+    lead_source: "growth_planner",
+  };
+  if (parent !== window)
+    parent.postMessage({ type: "project-planner:submitted", id }, "*");
+  else {
+    const w = window as Window & { dataLayer?: unknown[] };
+    (w.dataLayer ??= []).push(event);
   }
-
-  function toggleMultiAnswer(question: Question, value: string) {
-    requestKey.current = "";
-    setAnswers((current) => {
-      const selected = current[question.id] as string[];
-      const nextSelected =
-        value === "none"
-          ? selected.includes("none")
-            ? []
-            : ["none"]
-          : selected.includes(value)
-            ? selected.filter((item) => item !== value)
-            : [...selected.filter((item) => item !== "none"), value];
-
-      return { ...current, [question.id]: nextSelected };
-    });
-  }
-
-  function canContinue() {
-    if (!currentQuestion) {
-      return true;
-    }
-
-    const answer = answers[currentQuestion.id];
-    return Array.isArray(answer) ? answer.length > 0 : Boolean(answer);
-  }
-
-  function goNext() {
-    if (questionIndex < config.questions.length - 1) {
-      setQuestionIndex((index) => index + 1);
-      return;
-    }
-
-    setStage("contact");
-  }
-
-  function goBack() {
-    if (stage === "contact") {
-      setStage("questions");
-      setQuestionIndex(config.questions.length - 1);
-      return;
-    }
-
-    if (questionIndex > 0) {
-      setQuestionIndex((index) => index - 1);
-      return;
-    }
-
-    setStage("landing");
-  }
-
-  async function handleContactSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending.current) return;
-    pending.current = true;
-    setIsSending(true);
-    setSendError("");
-    if (!requestKey.current) requestKey.current = crypto.randomUUID();
-    const submission: StoredSubmission = {
-      id: requestKey.current, createdAt: new Date().toISOString(), answers, contact, recommendation
+}
+export function ProjectPlanner({
+  config,
+  embedded = false,
+}: {
+  config: typeof plannerConfig;
+  embedded?: boolean;
+}) {
+  const [a, setAnswers] = useState<Answers>({}),
+    [step, setStep] = useState(embedded ? "stage" : "landing"),
+    [error, setError] = useState(""),
+    [invalid, setInvalid] = useState(false),
+    [busy, setBusy] = useState(false),
+    [editing, setEditing] = useState(false),
+    [result, setResult] = useState<Result>(),
+    [partial, setPartial] = useState(false);
+  const manuallySet = useRef(false);
+  const proof = useRef<string | undefined>(undefined),
+    pending = useRef(false),
+    submission = useRef<Submission | null>(null),
+    tracking = useRef<Record<string, string>>({}),
+    moved = useRef(false);
+  const pages = flow(a),
+    index = pages.findIndex((p) => p.id === step),
+    page = pages[index],
+    review = step === "review",
+    section = page?.section ?? 10;
+  useEffect(() => {
+    const params = new URLSearchParams(location.search),
+      defaults = preset(params);
+    manuallySet.current = !!defaults.categories;
+    setAnswers(defaults);
+    if (params.get("start") === "1" || defaults.categories) setStep("stage");
+    tracking.current = {
+      source: embedded ? "Squarespace embed" : "Standalone planner",
     };
+    for (const k of campaignKeys)
+      if (params.get(k)) tracking.current[k] = params.get(k)!;
+    if (document.referrer && !tracking.current.referrer)
+      tracking.current.referrer = document.referrer.split(/[?#]/)[0];
+  }, [embedded]);
+  useEffect(() => {
+    if (!moved.current) return;
+    document.querySelector("h1")?.focus({ preventScroll: true });
+    if (parent !== window)
+      parent.postMessage({ type: "project-planner:step" }, "*");
+    else window.scrollTo(0, 0);
+  }, [step, result]);
+  // Fixed section weights keep the indicator moving forward as follow-ups appear.
+  const progress = review
+    ? 100
+    : ((
+        {
+          stage: 5,
+          business: 10,
+          goals: 16,
+          categories: 23,
+          branding: 30,
+          assets: 36,
+          site: 41,
+          marketing: 46,
+          market: 52,
+          ai: 58,
+          tools: 64,
+          approach: 70,
+          package: 75,
+          initial: 80,
+          monthly: 84,
+          timing: 89,
+          details: 95,
+        } as Record<string, number>
+      )[step] ?? 0);
+  function go(to: string) {
+    moved.current = true;
+    setInvalid(false);
+    setError("");
+    setStep(to);
+  }
+  function change(k: string, v: string | string[]) {
+    submission.current = null;
+    if (k === "categories") manuallySet.current = true;
+    const next = { ...a, [k]: v };
+    if (k === "country" && currency(a) !== currency(next)) {
+      delete next.spend;
+    }
+    setAnswers(next);
+  }
+  function advance() {
+    if (!page.fields.every((f) => valid(f, a))) {
+      setInvalid(true);
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(
+            '[aria-invalid="true"],fieldset:has(.error) input',
+          )
+          ?.focus(),
+      );
+      return;
+    }
+    if (step === "goals" && !manuallySet.current)
+      setAnswers({ ...a, categories: suggest(a) });
+    if (editing) {
+      const missing = pages.find((p) => p.fields.some((f) => !valid(f, a)));
+      const routeChange = [
+        "categories",
+        "branding",
+        "marketing",
+        "ai",
+        "approach",
+        "goals",
+      ].includes(step);
+      if (!routeChange && !missing) {
+        setEditing(false);
+        go("review");
+        return;
+      }
+      setEditing(false);
+      if (!routeChange && missing) {
+        go(missing.id);
+        return;
+      }
+    }
+    go(pages[index + 1]?.id ?? "review");
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current || result) return;
+    if (!review) return advance();
+    const missing = pages.find((p) => p.fields.some((f) => !valid(f, a)));
+    if (missing) return go(missing.id);
+    pending.current = true;
+    setBusy(true);
+    setError("");
     try {
-      const response = await fetch("/api/submit", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(submission)
+      const data = (submission.current ??= {
+        id: crypto.randomUUID(),
+        answers: clean(a),
+        tracking: tracking.current,
       });
-      if (!response.ok) throw new Error("Delivery failed");
-      const result = await response.json();
-      if (!result.emailSent) throw new Error("Delivery failed");
-      setCopySent(result.visitorEmailSent === true);
-      setStage("sent");
-      try {
-        const saved = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
-        window.localStorage.setItem(storageKey, JSON.stringify([submission, ...saved]));
-      } catch { /* Submission still succeeds when browser storage is unavailable. */ }
+      const response = await fetch("/api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...data, proof: proof.current }),
+        signal: AbortSignal.timeout(45000),
+      });
+      const body = await response.json();
+      if (body.emailSent && !body.visitorEmailSent) {
+        proof.current = body.proof;
+        setPartial(true);
+        setError(
+          "Rob’s enquiry was accepted, but your plan email wasn’t confirmed. Retry to send your copy.",
+        );
+        return;
+      }
+      if (
+        !response.ok ||
+        !body.plan ||
+        !(body.sandbox || (body.emailSent && body.visitorEmailSent))
+      )
+        throw Error();
+      setResult(body);
+      if (!body.sandbox) {
+        try {
+          conversion(data.id);
+        } catch {
+          /* Analytics cannot undo delivery. */
+        }
+      }
     } catch {
-      setSendError("We couldn’t send your brief. Your answers are still here. Please try again.");
+      setError(
+        "We couldn’t confirm delivery. Your answers are still here. Please retry.",
+      );
     } finally {
       pending.current = false;
-      setIsSending(false);
+      setBusy(false);
     }
   }
-
   return (
-    <main
-      className={embedded ? "planner-shell planner-embedded" : "planner-shell"}
-      style={
-        {
-          "--primary-colour": config.primaryColour,
-          "--accent-colour": config.accentColour
-        } as React.CSSProperties
-      }
-    >
-      <section className="planner-panel" aria-live="polite">
-        <PlannerHeader
-          activeStep={activeStep}
-          businessName={config.businessName}
-          heading={config.landing.heading}
-          subheading="Get a starting estimate by email. Rob will review your answers and follow up."
-          totalSteps={totalSteps}
-        />
-
-        {stage === "landing" ? (
-          <div className="landing-stack">
-            <StepNav activeStep={activeStep} />
-            <button
-              className="primary-button hero-button"
-              type="button"
-              onClick={() => setStage("questions")}
-            >
-              <span>{config.landing.buttonLabel}</span>
-              <Icon name="arrow" />
+    <main className={"planner-shell" + (embedded ? " planner-embedded" : "")}>
+      {result ? (
+        <Results result={result} id={submission.current!.id} />
+      ) : step === "landing" ? (
+        <section className="intro">
+          <div>
+            <Wordmark />
+            <h1 tabIndex={-1}>
+              Build your
+              <br />
+              free{" "}
+              <em>
+                growth
+                <br />
+                plan
+              </em>
+            </h1>
+            <p>{config.landing.subheading}</p>
+            <button className="primary-button" onClick={() => go("stage")}>
+              {config.landing.buttonLabel} <Arrow />
             </button>
-            <div className="service-preview" aria-label="Popular services">
-              <div className="section-rule">
-                <span>Popular services</span>
-              </div>
-              <div className="service-list">
-                {config.services.slice(0, 3).map((service, index) => (
-                  <article className="service-row" key={service.id}>
-                    <span className="service-icon" aria-hidden="true">
-                      <Icon name={serviceIcons[index] ?? "store"} />
-                    </span>
-                    <span className="service-copy">
-                      <strong>{service.title}</strong>
-                      <span>{service.description}</span>
-                    </span>
-                    <span className="service-price">
-                      <strong>{service.price}</strong>
-                    </span>
-                    <span className="service-arrow" aria-hidden="true">
-                      <Icon name="chevron" />
-                    </span>
-                  </article>
-                ))}
-              </div>
-            </div>
-            <div className="trust-strip" aria-label="Project planner details">
-              {trustItems.map((item) => (
-                <span key={item.label}>
-                  <Icon name={item.icon} />
-                  {item.label}
+          </div>
+          <div className="areas">
+            {order.map((k, i) => (
+              <section key={k}>
+                <img width="112" height="112" src={"/" + k + ".png"} alt="" />
+                <div>
+                  <small>0{i + 1}</small>
+                  <h2>{config.categories[k]}</h2>
+                  <p>
+                    {
+                      [
+                        "Shape your identity and build a website that wins trust.",
+                        "Reach the right people and turn interest into enquiries.",
+                        "Free up your team’s time with LIFT CORP.",
+                      ][i]
+                    }
+                  </p>
+                </div>
+              </section>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="consultation">
+          <aside>
+            <Wordmark />
+            <div className="progress">
+              <div>
+                <span>
+                  {review ? "Final review" : "Step " + pad(section) + " / 09"}
                 </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {stage === "questions" && currentQuestion ? (
-          <div className="stack">
-            <StepNav activeStep={activeStep} />
-            <div>
-              <div className="section-kicker">
-                Step {questionIndex + 1} of {config.questions.length}
+                <span>{progress}%</span>
               </div>
-              <h2>{currentQuestion.title}</h2>
+              <progress aria-label="Your progress" value={progress} max={100} />
+              <h2>{sections[section]}</h2>
             </div>
-            <OptionGroup
-              answers={answers}
-              question={currentQuestion}
-              onSingleSelect={setSingleAnswer}
-              onMultiSelect={toggleMultiAnswer}
-            />
-            <div className="button-row">
-              <button className="ghost-button" type="button" onClick={goBack}>
-                Back
-              </button>
-              {currentQuestion.type === "multi" ? (
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={goNext}
-                  disabled={!canContinue()}
-                >
-                  Continue
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
-        {stage === "contact" ? (
-          <form className="stack" onSubmit={handleContactSubmit} onChange={() => { requestKey.current = ""; }}>
-            <StepNav activeStep={activeStep} />
-            <div>
-              <div className="section-kicker">Almost there</div>
-              <h2>Where should I send your starting estimate?</h2>
-            </div>
-            <div className="field-grid">
-              <label className="field">
-                <span>Name</span>
-                <input
-                  required
-                  value={contact.name}
-                  onChange={(event) =>
-                    setContact({ ...contact, name: event.target.value })
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Business name</span>
-                <input
-                  required
-                  value={contact.businessName}
-                  onChange={(event) =>
-                    setContact({
-                      ...contact,
-                      businessName: event.target.value
-                    })
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Email</span>
-                <input
-                  required
-                  type="email"
-                  value={contact.email}
-                  onChange={(event) =>
-                    setContact({ ...contact, email: event.target.value })
-                  }
-                />
-              </label>
-              <label className="field">
-                <span>Website URL, optional</span>
-                <input
-                  type="url"
-                  value={contact.websiteUrl}
-                  onChange={(event) =>
-                    setContact({
-                      ...contact,
-                      websiteUrl: event.target.value
-                    })
-                  }
-                />
-              </label>
-            </div>
-            <label className="field">
-              <span>What does your business do, and when do you need the work? (optional)</span>
-              <textarea
-                rows={5}
-                value={contact.notes}
-                onChange={(event) =>
-                  setContact({ ...contact, notes: event.target.value })
-                }
+            {section >= 4 && section <= 6 ? (
+              <img
+                className="art"
+                src={"/" + order[section - 4] + ".png"}
+                alt=""
               />
-            </label>
-            <div className="button-row">
-              <button className="ghost-button" type="button" onClick={goBack}>
-                Back
-              </button>
-              <button className="primary-button" type="submit" disabled={isSending}>
-                {isSending ? "Sending…" : "Email my starting point"}
-              </button>
+            ) : (
+              <p>
+                Work directly with Rob Allen, founder of LIFT Brandworks and an
+                award-winning entrepreneur with over 25 years of business
+                experience.
+              </p>
+            )}
+          </aside>
+          <form noValidate onSubmit={submit} className="sheet">
+            <div key={step} className="questions">
+              <h1 tabIndex={-1}>
+                {review ? "Review your answers" : page.title}
+              </h1>
+              {page?.note && <p className="note">{page.note}</p>}
+              {review ? (
+                pages.map((p) => (
+                  <section key={p.id} className="summary">
+                    <button
+                      type="button"
+                      disabled={busy || partial}
+                      onClick={() => {
+                        setEditing(true);
+                        go(p.id);
+                      }}
+                      aria-label={"Edit " + p.title}
+                    >
+                      Edit
+                    </button>
+                    {p.fields.map((f) => (
+                      <div key={f.id}>
+                        <strong>{f.label}</strong>
+                        <div>{display(f, a)}</div>
+                      </div>
+                    ))}
+                  </section>
+                ))
+              ) : (
+                <div className={"fields " + step}>
+                  {page.fields.map((f) => (
+                    <Question
+                      key={f.id}
+                      f={f}
+                      a={a}
+                      showError={invalid}
+                      set={(v) => change(f.id, v)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-            {sendError && <p role="alert">{sendError}</p>}
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            <footer>
+              <button
+                type="button"
+                className="back"
+                disabled={busy || partial}
+                onClick={() => {
+                  setEditing(false);
+                  go(review ? "details" : (pages[index - 1]?.id ?? "landing"));
+                }}
+              >
+                ← Back
+              </button>
+              <button type="submit" className="primary-button" disabled={busy}>
+                {busy
+                  ? "Building…"
+                  : error
+                    ? "Retry delivery"
+                    : review
+                      ? "Build my free growth plan"
+                      : step === "details"
+                        ? "Review answers"
+                        : "Next"}{" "}
+                {!busy && <Arrow />}
+              </button>
+            </footer>
           </form>
-        ) : null}
-
-        {stage === "sent" ? (
-          <div className="sent-message">
-            <div className="section-kicker">Brief sent</div>
-            <h2>{recommendation.mainService.title}</h2>
-            <p>Starting estimate: {recommendation.mainService.price}</p>
-            <p>{recommendation.explanation}</p>
-            <p>{copySent ? "Your recommendation is on its way by email." : "Your brief reached Rob, but your email copy could not be sent."} Rob will follow up to confirm the scope and price.</p>
-          </div>
-        ) : null}
-      </section>
+        </div>
+      )}
     </main>
-  );
-}
-
-function PlannerHeader({
-  activeStep,
-  businessName,
-  heading,
-  subheading,
-  totalSteps
-}: {
-  activeStep: number;
-  businessName: string;
-  heading: string;
-  subheading: string;
-  totalSteps: number;
-}) {
-  const progress = Math.max(0, Math.min(1, activeStep / totalSteps));
-
-  return (
-    <header className="planner-header">
-      <div>
-        <div className="section-kicker">{businessName}</div>
-        <h1>{heading}</h1>
-        <p>{subheading}</p>
-      </div>
-      <div
-        className="progress-ring"
-        style={{ "--progress": `${progress * 360}deg` } as React.CSSProperties}
-        aria-label={`Step ${activeStep} of ${totalSteps}`}
-      >
-        <span>
-          {activeStep}/{totalSteps}
-        </span>
-      </div>
-    </header>
-  );
-}
-
-function StepNav({ activeStep }: { activeStep: number }) {
-  return (
-    <nav className="step-nav" aria-label="Planner steps">
-      {stepLabels.map((label, index) => {
-        const step = index + 1;
-        const isActive = step === activeStep;
-        const isComplete = step < activeStep;
-
-        return (
-          <div
-            className={[
-              "step-item",
-              isActive ? "active" : "",
-              isComplete ? "complete" : ""
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            key={label}
-          >
-            <span className="step-node">
-              <Icon name={["store", "target", "screen", "add", "user"][index]} />
-            </span>
-            <span className="step-label">{label}</span>
-          </div>
-        );
-      })}
-    </nav>
-  );
-}
-
-function Icon({ name }: { name: string }) {
-  const common = {
-    fill: "none",
-    stroke: "currentColor",
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    strokeWidth: 2
-  };
-
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24">
-      {name === "store" ? (
-        <>
-          <path {...common} d="M4 10h16l-1.2-5.2A1 1 0 0 0 17.83 4H6.17a1 1 0 0 0-.97.8L4 10Z" />
-          <path {...common} d="M6 10v9h12v-9" />
-          <path {...common} d="M9 19v-5h6v5" />
-          <path {...common} d="M4 10c.6 1.3 2.4 1.3 3 0 .6 1.3 2.4 1.3 3 0 .6 1.3 2.4 1.3 3 0 .6 1.3 2.4 1.3 3 0 .6 1.3 2.4 1.3 3 0" />
-        </>
-      ) : null}
-      {name === "target" ? (
-        <>
-          <circle {...common} cx="12" cy="12" r="7" />
-          <circle {...common} cx="12" cy="12" r="3" />
-          <path {...common} d="M15 9l4-4" />
-          <path {...common} d="M19 5v4h-4" />
-        </>
-      ) : null}
-      {name === "screen" ? (
-        <>
-          <rect {...common} x="4" y="5" width="16" height="11" rx="1.5" />
-          <path {...common} d="M8 20h8" />
-          <path {...common} d="M12 16v4" />
-        </>
-      ) : null}
-      {name === "add" ? (
-        <>
-          <path {...common} d="M12 5v14" />
-          <path {...common} d="M5 12h14" />
-          <path {...common} d="M17 7l-2-2h-6L7 7v10l2 2h6l2-2V7Z" />
-        </>
-      ) : null}
-      {name === "user" ? (
-        <>
-          <circle {...common} cx="12" cy="8" r="3" />
-          <path {...common} d="M5 20c1.4-3.5 4-5 7-5s5.6 1.5 7 5" />
-        </>
-      ) : null}
-      {name === "search" ? (
-        <>
-          <circle {...common} cx="11" cy="11" r="6" />
-          <path {...common} d="M16 16l4 4" />
-        </>
-      ) : null}
-      {name === "edit" ? (
-        <>
-          <path {...common} d="M4 20h4l11-11-4-4L4 16v4Z" />
-          <path {...common} d="M13 7l4 4" />
-        </>
-      ) : null}
-      {name === "arrow" ? (
-        <>
-          <path {...common} d="M5 12h14" />
-          <path {...common} d="M13 6l6 6-6 6" />
-        </>
-      ) : null}
-      {name === "chevron" ? <path {...common} d="M9 5l7 7-7 7" /> : null}
-      {name === "shield" ? (
-        <path {...common} d="M12 3l7 3v5c0 4.5-2.7 7.6-7 10-4.3-2.4-7-5.5-7-10V6l7-3Z" />
-      ) : null}
-      {name === "clock" ? (
-        <>
-          <circle {...common} cx="12" cy="12" r="8" />
-          <path {...common} d="M12 8v5l3 2" />
-        </>
-      ) : null}
-      {name === "lock" ? (
-        <>
-          <rect {...common} x="5" y="11" width="14" height="9" rx="1.5" />
-          <path {...common} d="M8 11V8a4 4 0 0 1 8 0v3" />
-        </>
-      ) : null}
-    </svg>
-  );
-}
-
-function OptionGroup({
-  answers,
-  question,
-  onSingleSelect,
-  onMultiSelect
-}: {
-  answers: PlannerAnswers;
-  question: Question;
-  onSingleSelect: (question: Question, value: string) => void;
-  onMultiSelect: (question: Question, value: string) => void;
-}) {
-  const selected = answers[question.id];
-
-  return (
-    <div className="option-grid">
-      {question.options.map((option) => {
-        const isSelected = Array.isArray(selected)
-          ? selected.includes(option.id)
-          : selected === option.id;
-
-        return (
-          <button
-            className={isSelected ? "option-button selected" : "option-button"}
-            key={option.id}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() =>
-              question.type === "multi"
-                ? onMultiSelect(question, option.id)
-                : onSingleSelect(question, option.id)
-            }
-          >
-            <span>{option.label}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }

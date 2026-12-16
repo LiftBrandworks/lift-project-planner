@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "tsx --test tests/planner.test.ts",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "next": "16.2.9",
@@ -14,12 +16,15 @@
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^26",
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.2.9",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^6"
   }
 }
