@@ -1,3 +1,4 @@
+export const leadInbox = "rob@robertallenfocus.com";
 export const categories = {
   branding: "Branding & Web Design",
   marketing: "Marketing & Growth",

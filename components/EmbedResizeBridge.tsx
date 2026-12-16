@@ -45,7 +45,7 @@ export function EmbedResizeBridge() {
       if (!mobile.matches || !root.querySelector("footer")) return;
       root
         .querySelectorAll(
-          ".frame-end,.questions h1,.questions .field,.card,.summary,.preview p,.questions .note,.sheet>.error",
+          ".frame-end,.questions h1,.questions .field,.card,.summary,.review-plan,.preview p,.preview-services,.preview-finances>div,.sequence li,.privacy-note,.questions .note,.sheet>.error",
         )
         .forEach((el) => edges.observe(el));
       // Observe the sheet as well to reset the offset at the end of the frame.

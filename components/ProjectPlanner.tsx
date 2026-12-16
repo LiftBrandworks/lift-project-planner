@@ -219,27 +219,74 @@ function Question({
     </div>
   );
 }
+function PrivacyNote() {
+  return (
+    <p className="privacy-note">
+      We’ll use your details to send your plan and follow up on your enquiry.{" "}
+      <a
+        href="https://liftbrandworks.com/privacy"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Privacy policy<span className="sr"> (opens in a new tab)</span>
+      </a>
+    </p>
+  );
+}
 function Preview({ answers }: { answers: Answers }) {
-  const p = getRecommendation(clean(answers));
+  const a = clean(answers),
+    p = getRecommendation(a);
+  const timing = flow(a).find((page) => page.id === "timing")!.fields;
+  const time = timing.find((f) => f.id === "time")!;
+  const budgets = timing.filter(
+    (f) => f.id.startsWith("initial") || f.id.startsWith("monthly"),
+  );
   return (
     <div className="preview">
       <h2>{p.title}</h2>
       <p>
         <strong>Main objective</strong> · {p.objective}
       </p>
-      <p>
-        <strong>First priority</strong> · {p.priorities[0]}
-      </p>
-      <p>{p.tips[0]}</p>
-      {p.constraints.map((x) => (
-        <p key={x} className="notice">
+      <div className="preview-services">
+        <strong>Your services</strong> · {p.names.slice(0, 3).join(" · ")}
+        {p.names.length > 3 && (
+          <details>
+            <summary>
+              <span>View {p.names.length - 3} more</span>
+              <span>Show fewer</span>
+            </summary>
+            <div>{p.names.slice(3).join(" · ")}</div>
+          </details>
+        )}
+      </div>
+      <h3 className="sequence-heading">Proposed sequence</h3>
+      <ol className="sequence">
+        {p.previewSteps.map(({ title, detail }, i) => (
+          <li key={i}>
+            <strong>{title}</strong>
+            {detail && <div>{detail}</div>}
+          </li>
+        ))}
+      </ol>
+      <div className="preview-finances">
+        {budgets.map((f) => {
+          const initial = f.id.startsWith("initial");
+          return (
+            <div key={f.id}>
+              <h3>{initial ? "Your project budget" : "Your monthly budget"}</h3>
+              <strong>{display(f, a)}</strong>
+              <div>{initial ? p.previewProject : p.previewMonthly}</div>
+            </div>
+          );
+        })}
+      </div>
+      {p.previewConstraints.map((x) => (
+        <p className="notice" key={x}>
           {x}
         </p>
       ))}
-
       <p>
-        Your full plan sets out the sequence, what’s included and which costs
-        need a quote.
+        <strong>Preferred timing</strong> · {display(time, a)}
       </p>
     </div>
   );
@@ -435,7 +482,7 @@ export function ProjectPlanner({
     [error, setError] = useState(""),
     [invalid, setInvalid] = useState(false),
     [busy, setBusy] = useState(false),
-    [editing, setEditing] = useState(false),
+    [editing, setEditing] = useState<Answers>(),
     [result, setResult] = useState<Result>();
   const manuallySet = useRef(false);
   const accepted = useRef(false),
@@ -494,7 +541,7 @@ export function ProjectPlanner({
   }
   function change(k: string, v: string | string[]) {
     submission.current = null;
-    if (k === "categories") manuallySet.current = true;
+    if (k === "categories" && !editing) manuallySet.current = true;
     const next = { ...a, [k]: v };
     if (k === "goals" && Array.isArray(v) && !v.includes(value(a, "primary")))
       delete next.primary;
@@ -515,31 +562,18 @@ export function ProjectPlanner({
       );
       return;
     }
+    if (editing) {
+      // Keep the chosen services on goal edits. Only newly required answers
+      // should interrupt the direct return to review.
+      const missing = pages.find((p) => p.fields.some((f) => !valid(f, a)));
+      if (missing) return go(missing.id);
+      setAnswers(clean(a));
+      manuallySet.current = true;
+      setEditing(undefined);
+      return go("review");
+    }
     if (step === "goals" && !manuallySet.current)
       setAnswers({ ...a, categories: suggest(a) });
-    if (editing) {
-      const missing = pages.find((p) => p.fields.some((f) => !valid(f, a)));
-      const routeChange = [
-        "categories",
-        "branding",
-        "marketing",
-        "ai",
-        "approach",
-        "goals",
-        "timing",
-        "stage",
-      ].includes(step);
-      if (!routeChange && !missing) {
-        setEditing(false);
-        go("review");
-        return;
-      }
-      setEditing(false);
-      if (!routeChange && missing) {
-        go(missing.id);
-        return;
-      }
-    }
     go(pages[index + 1]?.id ?? "review");
   }
   async function submit(event: FormEvent) {
@@ -698,30 +732,36 @@ export function ProjectPlanner({
               </h1>
               {page?.note && <p className="note">{page.note}</p>}
               {review ? (
-                pages
-                  .filter((p) => p.fields.length)
-                  .map((p) => (
-                    <details key={p.id} className="summary">
-                      <summary>{p.title}</summary>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setEditing(true);
-                          go(p.id);
-                        }}
-                        aria-label={"Edit " + p.title}
-                      >
-                        Edit
-                      </button>
-                      {p.fields.map((f) => (
-                        <div key={f.id}>
-                          <strong>{f.label}</strong>
-                          <div>{display(f, a)}</div>
-                        </div>
-                      ))}
-                    </details>
-                  ))
+                <>
+                  <details className="review-plan">
+                    <summary>View your recommendation</summary>
+                    <Preview answers={a} />
+                  </details>
+                  {pages
+                    .filter((p) => p.fields.length)
+                    .map((p) => (
+                      <details key={p.id} className="summary">
+                        <summary>{p.title}</summary>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditing(a);
+                            go(p.id);
+                          }}
+                          aria-label={"Edit " + p.title}
+                        >
+                          Edit
+                        </button>
+                        {p.fields.map((f) => (
+                          <div key={f.id}>
+                            <strong>{f.label}</strong>
+                            <div>{display(f, a)}</div>
+                          </div>
+                        ))}
+                      </details>
+                    ))}
+                </>
               ) : step === "preview" ? (
                 <Preview answers={a} />
               ) : (
@@ -737,6 +777,7 @@ export function ProjectPlanner({
                   ))}
                 </div>
               )}
+              {(step === "details" || review) && <PrivacyNote />}
             </div>
             {error && (
               <p role="alert" className="error">
@@ -749,11 +790,15 @@ export function ProjectPlanner({
                 className="back"
                 disabled={busy}
                 onClick={() => {
-                  setEditing(false);
+                  if (editing) {
+                    setAnswers(editing);
+                    setEditing(undefined);
+                    return go("review");
+                  }
                   go(review ? "details" : (pages[index - 1]?.id ?? "landing"));
                 }}
               >
-                ← Back
+                {editing ? "Cancel" : "← Back"}
               </button>
               <button type="submit" className="primary-button" disabled={busy}>
                 {busy
@@ -762,11 +807,13 @@ export function ProjectPlanner({
                     ? "Retry delivery"
                     : review
                       ? "Build my free growth plan"
-                      : step === "details"
-                        ? "Review answers"
-                        : step === "preview"
-                          ? "Continue to details"
-                          : "Next"}{" "}
+                      : editing
+                        ? "Save changes"
+                        : step === "details"
+                          ? "Review answers"
+                          : step === "preview"
+                            ? "Continue to details"
+                            : "Next"}{" "}
                 {!busy && <Arrow />}
               </button>
             </footer>

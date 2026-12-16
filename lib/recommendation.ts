@@ -1,5 +1,6 @@
 import { firstPhase } from "./first-phase";
 import {
+  leadInbox,
   packages,
   covered,
   publishedRate,
@@ -437,18 +438,16 @@ export function getRecommendation(a: Answers) {
     constraints.push(
       "You selected ongoing work with a one-off arrangement. We’ll agree the handover first and quote any continuing service separately.",
     );
-  if (outsideProject)
-    constraints.push(
-      packages[pkg!].title +
-        " starts at " +
-        money(projectRate!, c) +
-        ", outside your project budget. The complete package is shown for comparison only.",
-    );
-  else if (smallProject && pkg)
-    constraints.push(
-      packages[pkg].title +
-        " needs a separate quote. We’ll price a smaller first phase against your project budget before considering the full package.",
-    );
+  const projectWarning = outsideProject
+    ? packages[pkg!].title +
+      " starts at " +
+      money(projectRate!, c) +
+      ", outside your project budget. The complete package is shown for comparison only."
+    : smallProject && pkg
+      ? packages[pkg].title +
+        " needs a separate quote. We’ll price a smaller first phase against your project budget before considering the full package."
+      : "";
+  if (projectWarning) constraints.push(projectWarning);
   if (
     requested &&
     requested !== pkg &&
@@ -732,6 +731,49 @@ export function getRecommendation(a: Answers) {
       .join(" "),
   );
 
+  // Use the same ranked work and indicative costs before and after contact capture.
+  const previewProject = outsideProject
+    ? packages[pkg!].title +
+      " starts at " +
+      money(projectRate!, c) +
+      ", above your budget. We’ll quote for the first phase separately."
+    : projectWarning || costs["Initial project"];
+  const previewMonthly =
+    monthlyRate === undefined && support === "marketing"
+      ? "We’ll quote separately for ongoing marketing."
+      : costs["Monthly support"];
+  const previewSteps = [
+    {
+      title: prioritiesText[0],
+      detail: pilot || (!projectFirst && monthlyPilot) ? "" : tips[0],
+    },
+  ];
+  const nextProject = ranked.find((k) => {
+    if (!projectFirst || k === projectFirst || !initial.includes(k))
+      return false;
+    return ![
+      ["new-website", "redesign"],
+      ["identity", "refresh"],
+    ].some((pair) => pair.includes(k) && pair.includes(projectFirst));
+  });
+  if (nextProject) {
+    previewSteps.push(
+      pilot
+        ? {
+            title: "Next, if the budget allows",
+            detail: firstPhase[nextProject],
+          }
+        : { title: labels[nextProject], detail: actions[nextProject] },
+    );
+  }
+  if (t.monthly && projectFirst && supportFirst) {
+    previewSteps.push({
+      title: labels[supportFirst],
+      detail: monthlyPilot ? firstPhase[monthlyPilot] : actions[supportFirst],
+    });
+  } else if (previewSteps.length < 3) {
+    previewSteps.push({ title: "How to measure progress", detail: tips[2] });
+  }
   const context = [
     "Industry · " + industry,
     value(a, "team") && "Team · " + value(a, "team"),
@@ -759,6 +801,10 @@ export function getRecommendation(a: Answers) {
     prioritiesTitle: phase ? "Where to start" : "Recommended priorities",
     constraints,
     priorities: prioritiesText,
+    previewSteps,
+    previewProject,
+    previewMonthly,
+    previewConstraints: constraints.filter((x) => x !== projectWarning),
     context,
     scope,
     management,
@@ -799,7 +845,9 @@ export function conversation(
     }
   }
   return (
-    "mailto:rob@robertallenfocus.com?subject=" +
+    "mailto:" +
+    leadInbox +
+    "?subject=" +
     encodeURIComponent(
       "Growth plan " + id.slice(0, 8) + " — conversation with Rob",
     ) +

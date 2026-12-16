@@ -709,3 +709,51 @@ test("executive summary uses the commercial objective, market and workflow in bo
     /undefined|null|software/,
   );
 });
+test("preview work follows the primary objective and the actual budget independently of click order", () => {
+  const a = journey("service=seo,automation,local-seo", {
+    industry: "Dental clinic",
+    goals: ["visibility", "automate"],
+    primary: "visibility",
+    initialGBP: "0",
+    time: "six",
+    tasks: "Copying manual invoices",
+    software: "Excel",
+  });
+  const search = getRecommendation(a),
+    workflow = getRecommendation({ ...a, primary: "automate" });
+  assert.match(search.previewSteps[0].title, /Google Business Profile/);
+  assert.match(workflow.previewSteps[0].title, /prototype/);
+  for (const p of [search, workflow]) {
+    assert.equal(p.previewSteps[0].title, p.priorities[0]);
+    assert.match(p.previewSteps[1].title, /budget allows/);
+    assert.equal(p.previewSteps.length, 3);
+  }
+  assert.deepEqual(
+    search.previewSteps,
+    getRecommendation({ ...a, marketing: ["local-seo", "seo"] }).previewSteps,
+  );
+  const expanded = getRecommendation({ ...a, initialGBP: "3" });
+  assert.equal(expanded.previewSteps[0].title, services.marketing["local-seo"]);
+  assert.notDeepEqual(expanded.previewSteps, search.previewSteps);
+});
+test("preview keeps project and support separate with no duplicate warnings or unapproved figures", () => {
+  const a = journey("package=launch&support=marketing", {
+    goals: ["launch"],
+    initialGBP: "0",
+    monthlyGBP: "0",
+  });
+  const p = getRecommendation(a);
+  assert.match(p.previewProject, /£1,500.*above your budget/);
+  assert.match(p.previewMonthly, /ongoing marketing/);
+  assert.ok(!p.previewConstraints.some((x) => x.includes("£1,500")));
+  assert.match(p.previewSteps[0].title, /wireframe/);
+  assert.match(p.previewSteps.at(-1)!.detail, /monthly review/);
+  const us = getRecommendation(
+    clean({ ...a, country: "USA", initialUSD: "950", monthlyUSD: "400" }),
+  );
+  assert.match(us.previewProject, /separate quote/);
+  assert.doesNotMatch(us.previewProject + us.previewMonthly, /[£$]/);
+  const monthly = getRecommendation(journey("support=care"));
+  assert.equal(monthly.previewSteps[0].title, monthly.priorities[0]);
+  assert.doesNotMatch(monthly.previewMonthly, /included month/);
+});

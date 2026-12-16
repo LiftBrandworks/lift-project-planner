@@ -175,7 +175,7 @@ test("stream confirms admin before customer, independent retry, 429 and outage",
   outage = true;
   assert.equal((await post()).status, 503);
   assert.deepEqual(deliveries, [
-    "team@example.invalid",
+    "rob@robertallenfocus.com",
     "sample@example.invalid",
     "sample@example.invalid",
   ]);
@@ -292,4 +292,123 @@ test("preview does not claim conversions, even for a valid accepted receipt", as
     delete process.env.VERCEL_ENV;
   }
   assert.ok(await worker().claimConversion(id, ticket));
+});
+
+// This fixture only accepts mail on loopback and never forwards it.
+test("validated submission to local SMTP captures exactly two separate messages and no duplicate on replay", async (t) => {
+  const { createServer } = await import("node:net");
+  const captured: string[] = [];
+  const envelopes: string[] = [];
+  const server = createServer((socket) => {
+    socket.setEncoding("utf8");
+    socket.write("220 localhost ready\r\n");
+    let buffer = "",
+      inData = false,
+      body = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      while (buffer.includes("\r\n")) {
+        const end = buffer.indexOf("\r\n");
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (inData) {
+          if (line !== ".") {
+            body += line + "\n";
+            continue;
+          }
+          inData = false;
+          captured.push(body);
+          body = "";
+        } else if (line.startsWith("EHLO ")) {
+          socket.write("250-localhost\r\n250 AUTH PLAIN\r\n");
+          continue;
+        } else if (line.startsWith("AUTH PLAIN ")) {
+          socket.write("235 OK\r\n");
+          continue;
+        } else if (line.startsWith("RCPT TO:"))
+          envelopes.push(line.slice(8).trim());
+        else if (line === "DATA") {
+          inData = true;
+          socket.write("354 Send message\r\n");
+          continue;
+        } else if (line === "QUIT") {
+          socket.end("221 Bye\r\n");
+          return;
+        }
+        socket.write("250 OK\r\n");
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const old = process.env;
+  process.env = {
+    ...old,
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: String(address.port),
+    SMTP_USER: "local",
+    SMTP_PASS: "local",
+    SMTP_FROM: "test@example.invalid",
+    KV_REST_API_URL: "https://redis.invalid",
+    KV_REST_API_TOKEN: "test-secret",
+    LEAD_EMAIL_TO: "stale@example.invalid",
+  };
+  t.after(() => {
+    process.env = old;
+  });
+  delete process.env.RESEND_API_KEY;
+  delete process.env.VERCEL_ENV;
+  delete process.env.PLANNER_SANDBOX;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "https://redis.invalid");
+    return Response.json({
+      result: await command(...JSON.parse(String(init.body))),
+    });
+  });
+  const id = randomUUID(),
+    visitor = "prospect@example.invalid";
+  const submit = () =>
+    POST(
+      new Request("http://localhost/api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...example,
+          id,
+          answers: {
+            ...example.answers,
+            email: visitor,
+            businessName: "Oak Studio",
+          },
+          tracking: { utm_source: "private-source" },
+        }),
+      }),
+    );
+  for (let i = 0; i < 2; i++) {
+    const outcome = await (await submit()).json();
+    assert.ok(outcome.emailSent && outcome.visitorEmailSent);
+  }
+  assert.deepEqual(envelopes, [
+    "<rob@robertallenfocus.com>",
+    "<" + visitor + ">",
+  ]);
+  assert.equal(captured.length, 2);
+  const [internal, client] = captured.map((s) => s.replace(/=\n/g, ""));
+  assert.match(internal, /^Reply-To: prospect@example.invalid$/im);
+  assert.match(client, /^Reply-To: rob@robertallenfocus.com$/im);
+  assert.match(internal, /private-source/);
+  assert.doesNotMatch(
+    client,
+    /private-source|SUGGESTED FOLLOW-UP|COMMERCIAL APPROVAL REQUIRED/,
+  );
+  assert.match(client, /Your personalised growth plan/i);
+  assert.match(client, /text\/html/);
+  for (const message of [client, internal]) {
+    assert.ok(message.includes(id));
+    assert.ok(message.includes("Oak Studio"));
+  }
 });

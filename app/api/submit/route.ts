@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { campaignKeys } from "@/config/client-config";
+import { campaignKeys, leadInbox } from "@/config/client-config";
 import { clean, flow, valid, value } from "@/lib/flow";
 import { getRecommendation } from "@/lib/recommendation";
 import { sendPlan, messages, receipt } from "@/lib/mail";
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
     const data = { id: input.id.toLowerCase(), answers, tracking },
       plan = getRecommendation(answers);
     if (!store) {
-      const mail = messages(data, plan, "preview@example.invalid");
+      const mail = messages(data, plan, leadInbox);
       return NextResponse.json({
         sandbox: true,
         emailSent: false,
@@ -67,8 +67,6 @@ export async function POST(request: Request) {
         preview: { admin: mail.admin.text, customer: mail.customer.html },
       });
     }
-    const inbox = process.env.LEAD_EMAIL_TO;
-    if (!inbox) return fail(503);
     const wait = await store.limit("email", value(answers, "email"));
     if (wait) return fail(429, wait);
     data.id = await store.bind(data);
@@ -85,7 +83,7 @@ export async function POST(request: Request) {
       const delivery = await sendPlan(
         data,
         plan,
-        inbox!,
+        leadInbox,
         undefined,
         input.proof,
         store!,

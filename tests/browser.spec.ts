@@ -90,8 +90,11 @@ test("back, edit, failed delivery, stable retry and only one conversion", async 
   expect(steps.at(-2)).toBe("preview");
   await p.locator(".summary summary").last().click();
   await p.getByRole("button", { name: /Edit Where should/ }).click();
-  await p.locator(".back").click();
-  await next(p);
+  await p.locator("#name").fill("Discard this");
+  await p.getByRole("button", { name: "Cancel" }).click();
+  await expect(p.locator(".summary").last()).toContainText("Mia Test");
+  await p.locator(".summary summary").last().click();
+  await p.getByRole("button", { name: /Edit Where should/ }).click();
   await p.locator("#name").fill("Jo Example");
   await next(p);
   await p.route("**/api/submit/conversion", (r) =>
@@ -532,4 +535,243 @@ test("two isolated sessions acknowledge the same lead, recover a failed claim an
     await p.close();
   }
   expect(sends).toBe(2);
+});
+async function editReview(p: Page, heading: RegExp) {
+  const summary = p
+    .locator(".summary")
+    .filter({ has: p.locator("summary").filter({ hasText: heading }) });
+  await summary.locator("summary").click();
+  await summary.getByRole("button", { name: /Edit/ }).click();
+}
+test("edits skip completed pages, keep contact details and recalculate the recommendation", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 375, height: 720 });
+  await run(p, "package=launch&support=marketing");
+  const review = p.getByRole("heading", { name: "Review your answers" });
+  const save = p.getByRole("button", { name: "Save changes" });
+  await editReview(p, /Tell us about/);
+  await p.locator("#industry").fill("Design");
+  await save.click();
+  await expect(review).toBeVisible();
+  await expect(p.locator(".summary").first()).toContainText("Design");
+  await editReview(p, /like to achieve/);
+  await p.getByText("I'm not sure where to start", { exact: true }).click();
+  await p.getByText("Launch a new website", { exact: true }).click();
+  await save.click();
+  await expect(review).toBeVisible();
+  await editReview(p, /budget and timing/);
+  await p.locator("#initialGBP").selectOption("1");
+  await p.locator("#time").selectOption("six");
+  await save.click();
+  await expect(review).toBeVisible();
+  await p.locator(".review-plan summary").first().click();
+  await expect(p.locator(".preview h2")).toHaveText("Launch");
+  await expect(p.locator(".sequence li").first()).toContainText("New website");
+  await expect(p.locator(".sequence li").last()).toContainText(
+    "Ongoing marketing management",
+  );
+  await expect(p.locator(".preview-finances")).toContainText(
+    "£1,500 to under £3,000",
+  );
+  await expect(p.locator(".preview")).toContainText("Within six months");
+  await expect(p.locator(".summary").last()).toContainText(
+    "mia@example.invalid",
+  );
+  await editReview(p, /like to work/);
+  await p
+    .locator(".choices.package .card")
+    .filter({ hasText: "Growth" })
+    .click();
+  await save.click();
+  await expect(review).toBeVisible();
+  await p.locator(".review-plan summary").first().click();
+  await expect(p.locator(".preview")).toContainText("Growth is designed");
+});
+test("edits ask only for newly required services and budget, with cancel restoring the original answers", async ({
+  page: p,
+}) => {
+  await run(p, "service=identity");
+  const review = p.getByRole("heading", { name: "Review your answers" });
+  const save = p.getByRole("button", { name: "Save changes" });
+  await editReview(p, /Where can we help/);
+  await p
+    .locator(".choices.categories .card")
+    .filter({ hasText: "Marketing" })
+    .click();
+  await save.click();
+  await expect(p.locator(".fields.marketing")).toBeVisible();
+  await p.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toBeVisible();
+  await expect(p.locator(".summary")).not.toContainText([
+    "How would you like to reach customers?",
+  ]);
+  await editReview(p, /Where can we help/);
+  await p
+    .locator(".choices.categories .card")
+    .filter({ hasText: "Marketing" })
+    .click();
+  await save.click();
+  await p.getByText("Search engine optimisation", { exact: true }).click();
+  await save.click();
+  await expect(review).toBeVisible();
+  await expect(
+    p.locator(".summary").filter({ hasText: "Search engine optimisation" }),
+  ).toHaveCount(1);
+  await editReview(p, /like to work/);
+  await p
+    .getByText("A project followed by ongoing support", { exact: true })
+    .click();
+  await save.click();
+  await expect(p.locator("#monthlyGBP")).toBeVisible();
+  await p.locator("#monthlyGBP").selectOption("1");
+  await save.click();
+  await expect(review).toBeVisible();
+});
+test("narrow mobile preview distinguishes scope, budget, pricing and next steps before contact", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 640 });
+  await p.goto("/embed?package=launch&support=marketing");
+  await p.locator(".fields.stage").waitFor();
+  await fill(p);
+  await p.getByText("Launch a new website", { exact: true }).click();
+  await next(p);
+  for (let i = 0; i < 5; i++) await fill(p);
+  await expect(p.locator(".preview-finances")).toContainText("Under £1,500");
+  await expect(p.locator(".preview-finances")).toContainText("Under £500");
+  await expect(p.locator(".sequence li").first()).toContainText(
+    "homepage wireframe",
+  );
+  await expect(p.locator(".sequence li").last()).toContainText(
+    "monthly review",
+  );
+  await expect(p.locator("#email")).toHaveCount(0);
+  await p.locator(".preview-services summary").click();
+  await expect(p.locator(".preview-services")).toContainText(
+    "Ongoing marketing management",
+  );
+  await expect(p.locator(".preview")).toContainText("As soon as possible");
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+  await expect(p.locator("footer [type=submit]")).toBeInViewport({ ratio: 1 });
+  await p.screenshot({
+    path: "test-results/narrow-preview.png",
+    fullPage: true,
+  });
+  await next(p);
+  const policy = p.getByRole("link", { name: /Privacy policy/ });
+  await expect(policy).toHaveAttribute(
+    "href",
+    "https://liftbrandworks.com/privacy",
+  );
+  await expect(policy).toHaveAttribute("target", "_blank");
+  await expect(policy).toHaveAttribute("rel", /noopener/);
+  await fill(p);
+  await expect(policy).toBeVisible();
+  await expect(p.locator("footer [type=submit]")).toBeInViewport({ ratio: 1 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+test("Squarespace code block on a simulated cross-origin host supports the full mobile journey", async ({
+  page: p,
+  baseURL,
+}) => {
+  // Serve both origins entirely from local fixtures. No production requests.
+  const html = readFileSync("squarespace.html", "utf8").replace(
+    "https://lift-project-planner.vercel.app",
+    "https://widget.example.invalid",
+  );
+  await p.route("https://demo.squarespace.com/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body:
+        '<meta name="viewport" content="width=device-width"><div style="height:80px"></div>' +
+        html +
+        '<div style="height:400px"></div>',
+    }),
+  );
+  await p.route("https://widget.example.invalid/**", async (r) => {
+    const url = new URL(r.request().url());
+    const response = await r.fetch({
+      url: baseURL + url.pathname + url.search,
+    });
+    return r.fulfill({ response });
+  });
+  await p.setViewportSize({ width: 390, height: 740 });
+  await p.goto(
+    "https://demo.squarespace.com/contact?package=launch&support=marketing&utm_campaign=local-frame",
+  );
+  const f = p.frameLocator("#lift-project-planner"),
+    submit = f.locator("footer [type=submit]");
+  const fits = async () =>
+    expect
+      .poll(async () =>
+        Math.abs(
+          (await p.locator("iframe").boundingBox())!.height -
+            (await f.locator("main").boundingBox())!.height,
+        ),
+      )
+      .toBeLessThan(2);
+  await f.locator(".card").first().click();
+  await f.locator("#country").fill("UK");
+  await f.locator("#industry").fill("Retail");
+  await submit.click();
+  await f.getByText("Launch a new website", { exact: true }).click();
+  await submit.click();
+  for (const id of ["categories", "branding", "marketing", "approach"]) {
+    await expect(f.locator(".fields." + id)).toBeVisible();
+    await submit.click();
+  }
+  await f.locator("#initialGBP").selectOption("0");
+  await f.locator("#monthlyGBP").selectOption("0");
+  await f.locator("#time").selectOption("three");
+  await submit.click();
+  await expect(f.locator(".sequence")).toContainText("homepage wireframe");
+  await fits();
+  await f.locator(".preview-services summary").click();
+  await fits();
+  for (const y of [0, 195, 400]) {
+    await p.evaluate((v) => window.scrollTo(0, v), y);
+    await expect
+      .poll(async () => {
+        const box = (await submit.boundingBox())!;
+        return box.y >= 0 && box.y + box.height <= 740;
+      })
+      .toBe(true);
+  }
+  await submit.click();
+  await f.locator("#name").fill("Test Example");
+  await f.locator("#businessName").fill("Retail Demo");
+  await f.locator("#email").fill("example@example.invalid");
+  await submit.click();
+  await f
+    .locator(".summary summary")
+    .filter({ hasText: /budget and timing/ })
+    .click();
+  await f.getByRole("button", { name: /Edit What budget/ }).click();
+  await f.locator("#initialGBP").selectOption("1");
+  await submit.click();
+  await expect(
+    f.getByRole("heading", { name: "Review your answers" }),
+  ).toBeVisible();
+  await f.locator(".review-plan summary").first().click();
+  await expect(f.locator(".preview h2")).toHaveText("Launch");
+  await expect(f.locator(".preview-finances")).toContainText(
+    "£1,500 to under £3,000",
+  );
+  await fits();
+  await f.locator(".review-plan summary").first().click();
+  await fits();
+  await submit.click();
+  await expect(f.locator(".result")).toContainText("Preview only");
+  await f.getByText("Preview Rob’s enquiry", { exact: true }).click();
+  await expect(f.locator("pre")).toContainText("local-frame");
+  await expect(f.locator("pre")).toContainText("Squarespace /contact");
+  await fits();
+  expect(
+    await p.evaluate(() => Reflect.get(window, "dataLayer")),
+  ).toBeUndefined();
 });

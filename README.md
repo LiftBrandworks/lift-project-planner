@@ -17,9 +17,9 @@ Vercel preview deployments always simulate both emails. The result page exposes 
 
 ## Email
 
-Keep credentials server-side. Configure LEAD_EMAIL_TO and a verified LEAD_EMAIL_FROM with RESEND_API_KEY. Alternatively configure SMTP_HOST, SMTP_PORT (587 by default), SMTP_USER, SMTP_PASS and SMTP_FROM. Resend takes precedence. ADMIN_PASSWORD protects the legacy browser-only /admin history. New enquiries do not use localStorage.
+Keep credentials server-side. Internal briefs and customer reply-to addresses use leadInbox in config/client-config.ts (rob@robertallenfocus.com). The legacy LEAD_EMAIL_TO value no longer controls delivery. The personalised plan is a separate message addressed only to the validated visitor email. Configure a verified LEAD_EMAIL_FROM with RESEND_API_KEY. Alternatively configure SMTP_HOST, SMTP_PORT (587 by default), SMTP_USER, SMTP_PASS and SMTP_FROM. Resend takes precedence. ADMIN_PASSWORD protects the legacy browser-only /admin history. New enquiries do not use localStorage.
 
-In production, configure KV_REST_API_URL and KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) for one shared HTTPS Redis REST store with EVAL support. An optional stable PLANNER_RECEIPT_SECRET keeps keyed hashes stable across token rotations. Without this store, real submissions fail closed before sending. The sandbox has no external dependencies. Run pnpm test:redis with redis-server and redis-cli on PATH for multi-worker tests using a temporary Unix socket and mocked mail.
+In production, configure KV_REST_API_URL and KV_REST_API_TOKEN (or UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN) for one shared HTTPS Redis REST store with EVAL support. An optional stable PLANNER_RECEIPT_SECRET keeps keyed hashes stable across token rotations. Without this store, real submissions fail closed before sending. The sandbox has no external dependencies. Run pnpm test:redis with redis-server and redis-cli on PATH for multi-worker tests using a temporary Unix socket, mocked Resend and an isolated loopback SMTP capture server. This verifies message routing without sending externally.
 
 Each ten-minute window allows 25 attempts per Vercel client IP and six valid requests per normalised email, including retries. The API returns 429 and Retry-After on throttling. Identical active answers share a canonical reference for 24 hours. Redis holds keyed hashes and canonical references. It keeps separate acceptance receipts for each message for 24 hours. The Resend transport uses separate idempotency keys for each message and a 120-second lease. An expired worker cannot complete or release a replacement lease. A definite rejection releases the corresponding lease. An ambiguous SMTP outcome retains a 24-hour hold because a Message-ID cannot prevent duplicate delivery. Reconcile against provider records before retrying after an uncertain outcome.
 
@@ -33,7 +33,11 @@ The six stages are business, goals, services, working arrangement and budgets, p
 
 Budget bands include the lower limit and exclude the next boundary. A typed amount is an inclusive ceiling. lib/first-phase.ts provides a small deliverable for each service. For unpriced work, the lowest band prompts a limited scope. The two lowest bands prompt this for Stratospheric and Full Partnership. An exact budget with no approved rate prompts a separately costed first step without inferring affordability. None of these suggestions guarantees a fee.
 
+The pre-contact preview shows ranked work, a suggested sequence, selected budget bands, separate project and monthly scope, timing and any conflicts. Editing an answer returns directly to review once all active required fields are valid. Cancelling restores the previous answers. The revised preview is expandable on the review screen.
+
 ## Production readiness checklist
+
+- [ ] **Privacy** — Confirm https://liftbrandworks.com/privacy opens without a contributor login before public launch. Check the contact address on the policy page.
 
 - [ ] **Redis** — Verify the shared REST store, EVAL support for two keys, expiry, persistence, capacity and a stable secret across workers. Exercise throttling, duplicate handling, lease expiry and outage recovery in isolation. Confirm the 24-hour retention policy.
 - [ ] **Email** — Verify the studio inbox, sender domain and reply-to addresses. Test both messages with a controlled recipient after authorisation. Confirm rejection handling, visitor-only retry and reconciliation of ambiguous SMTP sends.
