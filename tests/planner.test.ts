@@ -3,7 +3,16 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import nodemailer from "nodemailer";
 import { order, packages, services } from "../config/client-config";
-import { clean, flow, preset, selected, suggest, valid } from "../lib/flow";
+import {
+  budget,
+  budgetLimit,
+  clean,
+  flow,
+  preset,
+  selected,
+  suggest,
+  valid,
+} from "../lib/flow";
 import { getRecommendation } from "../lib/recommendation";
 import { messages, sendPlan as transport } from "../lib/mail";
 import { POST } from "../app/api/submit/route";
@@ -260,11 +269,12 @@ test("different industries, audiences and manual workflows inform the advice", (
     software: "Excel",
     tasks: "Manual invoices",
     time: "six",
+    initialGBP: "2",
   });
   const p = getRecommendation(a);
   assert.equal(p.priorities[0], services.marketing["local-seo"]);
   assert.match(p.context, /Dental clinic/);
-  assert.match(p.tips.join(" "), /Local families in Bristol/);
+  assert.match(p.summary, /local families in Bristol/);
   assert.match(p.tips.join(" "), /Excel/);
   assert.equal(
     getRecommendation({ ...a, goals: ["automate"] }).priorities[0],
@@ -310,7 +320,8 @@ test("package and monthly support have distinct scopes and budgets", () => {
   const p = getRecommendation(a);
   assert.equal(p.pkg, "launch");
   assert.equal(p.support, "care");
-  assert.deepEqual(p.scope, ["Ongoing website support"]);
+  assert.deepEqual(p.management, ["Ongoing website support"]);
+  assert.deepEqual(p.scope, []);
   assert.match(p.costs["Monthly support"], /included month/);
   assert.doesNotMatch(p.costs["Monthly support"], /£/);
 });
@@ -330,7 +341,7 @@ test("conflicts, changes to package and scope, low-budget phasing", () => {
   });
   const p = getRecommendation(a);
   assert.equal(p.pkg, "growth");
-  assert.match(p.phase, /Start with one piece/);
+  assert.match(p.phase, /visual direction board/);
   assert.match(
     p.constraints.join(" "),
     /Launch.*new site and a redesign.*outside your project budget/,
@@ -443,5 +454,235 @@ test("an ongoing service with a one-off preference needs reconciliation", () => 
   assert.match(
     getRecommendation(a).constraints.join(" "),
     /one-off arrangement/,
+  );
+});
+test("Launch remains independent of retainers, objectives and add-ons", () => {
+  for (const support of ["marketing", "care", "full"]) {
+    const a = journey("package=launch&support=" + support, {
+      initialGBP: "1",
+      monthlyGBP: "3",
+      goals: ["sales"],
+    });
+    const p = getRecommendation(a);
+    assert.equal(p.title, "Launch");
+    assert.equal(p.support, support);
+    assert.equal(p.costs["Initial project"], "From £1,500");
+    assert.equal(
+      p.costs["Monthly support"].includes("included month"),
+      support !== "marketing",
+    );
+    for (const service of [
+      "seo",
+      "content",
+      "social",
+      "conversion",
+      "local-seo",
+    ]) {
+      const withExtra = journey(
+        "package=launch&support=" + support + "&service=" + service,
+        { goals: ["visibility"] },
+      );
+      assert.equal(getRecommendation(withExtra).pkg, "launch");
+    }
+    for (const service of ["strategy", "google-ads", "social-ads"])
+      assert.equal(
+        getRecommendation(
+          journey("package=launch&support=" + support + "&service=" + service),
+        ).pkg,
+        "growth",
+      );
+  }
+  const p = getRecommendation(
+    journey("package=launch&service=ai-support", {
+      approach: "package-support",
+    }),
+  );
+  assert.doesNotMatch(
+    p.costs["Monthly support"],
+    /website care|included month/i,
+  );
+  assert.equal(p.pkg, "launch");
+  assert.doesNotMatch(
+    getRecommendation(journey("support=care")).costs["Monthly support"],
+    /included month/,
+  );
+});
+test("inclusive floors, exclusive ceilings, open top band and typed exact amounts", () => {
+  for (const [kind, cuts] of [
+    ["initial", [1500, 3000, 5000, 10000]],
+    ["monthly", [500, 1000, 2000, 3000]],
+  ] as const) {
+    const bands = budget({}, kind).options!;
+    for (const [i, n] of cuts.entries()) {
+      const before = budgetLimit({ [kind + "GBP"]: String(i) }, kind);
+      const after = budgetLimit({ [kind + "GBP"]: String(i + 1) }, kind);
+      const text = "£" + n.toLocaleString("en-GB");
+      assert.ok(bands[i].toLowerCase().endsWith("under " + text));
+      assert.ok(bands[i + 1].startsWith(text + " "));
+      assert.equal(before.excludes(n), true);
+      assert.equal(before.excludes(n - 0.01), false);
+      assert.equal(after.excludes(n), false);
+    }
+    assert.match(bands[4], /or more/);
+    assert.equal(
+      budgetLimit({ [kind + "GBP"]: "4" }, kind).excludes(999999),
+      false,
+    );
+    const usd = budgetLimit({ country: "USA", [kind + "USD"]: "123.45" }, kind);
+    assert.ok(!usd.excludes(123.45) && usd.excludes(123.46));
+    assert.ok(!budgetLimit({ [kind + "GBP"]: "unsure" }, kind).excludes(3000));
+  }
+  for (const [pkg, min] of [
+    ["launch", 1],
+    ["growth", 2],
+  ] as const) {
+    for (let i = 0; i <= 4; i++) {
+      const p = getRecommendation(
+        journey("package=" + pkg, { initialGBP: String(i) }),
+      );
+      assert.equal(
+        p.constraints.join(" ").includes("outside your project budget"),
+        i < min,
+      );
+      assert.equal(
+        p.costs["Initial project"].startsWith("First phase"),
+        i < min,
+      );
+    }
+  }
+});
+test("all 34 service choices get a distinct, bounded low-budget first deliverable", () => {
+  const pilots = new Set<string>();
+  for (const k of order)
+    for (const [id, label] of Object.entries(services[k])) {
+      const p = getRecommendation(
+        journey("service=" + id, { goals: ["unsure"], time: "six" }),
+      );
+      assert.ok(p.phase && p.phase === p.priorities[0], id);
+      assert.notEqual(p.phase, label);
+      assert.doesNotMatch(p.phase, /complete website|full build|[£$]/i);
+      assert.doesNotMatch(JSON.stringify(p.costs), /[£$]/);
+      pilots.add(p.phase);
+    }
+  assert.equal(pilots.size, 34);
+});
+test("web builds and combined packages start with a wireframe or revised layout below budget", () => {
+  for (const query of [
+    "service=new-website",
+    "package=launch&support=marketing",
+    "package=growth",
+    "package=stratospheric&support=full",
+  ]) {
+    const a = journey(query, {
+      goals: ["launch"],
+      initialGBP: "0",
+      monthlyGBP: "0",
+      time: "six",
+    });
+    const p = getRecommendation(a);
+    assert.match(
+      p.priorities[0],
+      query === "package=growth" ? /revised layout/ : /homepage wireframe/,
+    );
+    assert.match(p.costs["Initial project"], /First phase/);
+    assert.doesNotMatch(p.priorities.join(" "), /New website/);
+    const m = messages(data(a), p, "team@example.invalid");
+    for (const output of [m.customer.text, m.customer.html, m.admin.text]) {
+      assert.ok(output.includes(p.priorities[0]));
+      if (p.pkg) assert.ok(output.includes("Full package for comparison"));
+    }
+    if (query.includes("marketing"))
+      assert.doesNotMatch(m.customer.text, /website care/i);
+  }
+  const p = getRecommendation(
+    journey("service=new-website", { approach: "monthly", goals: ["launch"] }),
+  );
+  assert.match(p.phase, /wireframe/);
+  assert.match(p.costs["Monthly support"], /Website Care/);
+});
+test("limited bespoke plans distinguish the wider package from both pilots", () => {
+  for (const amount of ["0", "1"]) {
+    const p = getRecommendation(
+      journey("package=stratospheric&support=full", {
+        initialGBP: amount,
+        monthlyGBP: amount,
+        goals: ["launch"],
+      }),
+    );
+    assert.match(p.title, /phased start towards Stratospheric/);
+    assert.match(
+      p.constraints.join(" "),
+      /Stratospheric.*project budget.*limited monthly budget.*Full Partnership/,
+    );
+    assert.match(p.costs["Monthly support"], /^Focused monthly support/);
+    assert.doesNotMatch(JSON.stringify(p.costs), /[£$]|Full Partnership/);
+    assert.equal(p.priorities.length, 2);
+    const monthly = getRecommendation(
+      journey("support=full", { monthlyGBP: amount }),
+    );
+    assert.ok(monthly.costs["Monthly support"].startsWith(monthly.title));
+  }
+  const usd = getRecommendation(
+    journey("package=stratospheric&support=full", {
+      country: "US",
+      initialUSD: "120",
+      monthlyUSD: "20",
+    }),
+  );
+  assert.match(usd.costs["Initial project"], /First phase.*USD/);
+  assert.doesNotMatch(JSON.stringify(usd.costs), /[£$]/);
+  assert.ok(usd.approvals.includes("USD pricing"));
+});
+test("project, additional development, management and external costs stay distinct", () => {
+  const a = journey(
+    "package=growth&support=marketing&service=ecommerce,integrations",
+    {
+      features: "Calendar sync",
+      booking: "Bookings",
+      initialGBP: "2",
+      monthlyGBP: "2",
+    },
+  );
+  const p = getRecommendation(a);
+  assert.equal(p.pkg, "growth");
+  assert.ok(p.includes.includes("Advertising campaign setup"));
+  assert.match(p.scope.join(" "), /checkout/);
+  assert.match(p.scope.join(" "), /Booking.*Custom features/);
+  assert.match(p.management.join(" "), /Google Ads management/);
+  assert.ok(p.management.includes("Ongoing marketing management"));
+  assert.doesNotMatch(p.costs["Monthly support"], /included month/);
+  assert.match(p.costs["Hosting & subscriptions"], /third-party/);
+  assert.match(p.costs["Advertising spend"], /separate/);
+});
+test("executive summary uses the commercial objective, market and workflow in both emails", () => {
+  const a = journey("service=automation,leads,seo", {
+    businessName: "Oak Studio",
+    goals: ["automate", "sales"],
+    primary: "automate",
+    audience: "Local families",
+    markets: "Bristol",
+    software: "HubSpot and Excel",
+    process: "Following up overdue quotes.",
+  });
+  const p = getRecommendation(a),
+    mail = messages(data(a), p, "team@example.invalid");
+  assert.match(
+    p.summary,
+    /Oak Studio.*automate repetitive tasks.*local families in Bristol.*following up overdue quotes.*HubSpot and Excel/,
+  );
+  assert.doesNotMatch(
+    p.summary + p.notes.join(" ") + p.tips.join(" "),
+    /[“”"]|\.\./,
+  );
+  for (const output of [
+    mail.admin.text,
+    mail.customer.text,
+    mail.customer.html,
+  ])
+    assert.ok(output.includes(p.summary));
+  assert.deepEqual(p, getRecommendation(a));
+  assert.doesNotMatch(
+    getRecommendation(journey("service=training")).summary,
+    /undefined|null|software/,
   );
 });

@@ -33,6 +33,7 @@ type Result = {
   emailSent?: boolean;
   visitorEmailSent?: boolean;
   proof?: string;
+  ticket?: string;
   id?: string;
   sandbox?: boolean;
   preview?: { admin: string; customer: string };
@@ -235,7 +236,7 @@ function Preview({ answers }: { answers: Answers }) {
           {x}
         </p>
       ))}
-      {p.phase && <p>We recommend starting in phases.</p>}
+
       <p>
         Your full plan sets out the sequence, what’s included and which costs
         need a quote.
@@ -271,10 +272,8 @@ function Results({
         </p>
       )}
       <h1 tabIndex={-1}>Your personalised growth plan</h1>
-      <p>
-        {p.firstName}, here’s where we’d start with{" "}
-        <strong>{p.business}</strong>.
-      </p>
+      <p>Hi {p.firstName}, here’s our recommendation.</p>
+      <p>{p.summary}</p>
       <p className="reference">Plan reference · {id}</p>
       {result.emailSent && !result.visitorEmailSent && (
         <div role="status" className="notice">
@@ -303,7 +302,7 @@ function Results({
         <div>
           <h2>{p.title}</h2>
           <p>{p.why}</p>
-          <h3>Recommended priorities</h3>
+          <h3>{p.prioritiesTitle}</h3>
           <ol>
             {p.priorities.map((x) => (
               <li key={x}>{x}</li>
@@ -314,10 +313,10 @@ function Results({
               {x}
             </p>
           ))}
-          {p.phase && <p className="notice">{p.phase}</p>}
+
           {p.includes.length > 0 && (
             <>
-              <h3>Package includes</h3>
+              <h3>{p.includesTitle}</h3>
               <p>{p.includes.join(" · ")}</p>
             </>
           )}
@@ -325,6 +324,12 @@ function Results({
             <>
               <h3>To scope separately</h3>
               <p>{p.scope.join(" · ")}</p>
+            </>
+          )}
+          {p.management.length > 0 && (
+            <>
+              <h3>{p.supportScope}</h3>
+              <p>{p.management.join(" · ")}</p>
             </>
           )}
           <details>
@@ -376,6 +381,27 @@ function Results({
     </article>
   );
 }
+async function reportConversion(id: string, ticket: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch("/api/submit/conversion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ticket }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) {
+        if ((await response.json()).report === true) conversion(id);
+        return;
+      }
+      if (response.status < 500) return;
+    } catch {
+      /* Never hold up a plan or retry mail for an analytics failure. */
+    }
+    if (attempt < 2)
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+  }
+}
 function conversion(id: string) {
   try {
     const key = "planner-converted-" + id;
@@ -412,7 +438,7 @@ export function ProjectPlanner({
     [editing, setEditing] = useState(false),
     [result, setResult] = useState<Result>();
   const manuallySet = useRef(false);
-  const converted = useRef(false),
+  const accepted = useRef(false),
     proof = useRef<string | undefined>(undefined),
     pending = useRef(false),
     submission = useRef<Submission | null>(null),
@@ -554,13 +580,10 @@ export function ProjectPlanner({
       }
       const update = (body: Result) => {
         if (!body.plan || (!body.sandbox && !body.emailSent)) throw Error();
-        if (!body.sandbox && body.emailSent && !converted.current) {
-          converted.current = true;
-          try {
-            conversion(body.id || data.id);
-          } catch {
-            /* Tracking never blocks the plan. */
-          }
+        if (!body.sandbox && body.emailSent && !accepted.current) {
+          accepted.current = true;
+          if (body.ticket && body.id)
+            void reportConversion(body.id, body.ticket);
         }
         if (body.proof) proof.current = body.proof;
         setResult(body);
@@ -583,11 +606,11 @@ export function ProjectPlanner({
           buffer = lines.pop()!;
           for (const line of lines) if (line) update(JSON.parse(line));
         }
-        if (!converted.current) throw Error();
+        if (!accepted.current) throw Error();
       } else update(await response.json());
     } catch {
       setError(
-        converted.current
+        accepted.current
           ? "Your email hasn’t been confirmed. You can retry without resubmitting your enquiry."
           : "We couldn’t confirm delivery. Your answers are still here. Please retry.",
       );

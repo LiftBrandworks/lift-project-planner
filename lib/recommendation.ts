@@ -1,3 +1,4 @@
+import { firstPhase } from "./first-phase";
 import {
   packages,
   covered,
@@ -5,7 +6,6 @@ import {
   partners,
   services,
   goals,
-  pricing,
   partnerBenefit,
   launchBenefit,
   type Package,
@@ -15,6 +15,7 @@ import type { Answers } from "@/types/planner";
 import {
   any,
   building,
+  budgetLimit,
   currency,
   list,
   money,
@@ -94,17 +95,10 @@ const actions: Record<string, string> = {
   "ai-support":
     "Start a log of AI errors, their impact and who reviews each correction.",
 };
-function ceiling(a: Answers, key: "initial" | "monthly") {
-  const c = currency(a),
-    cuts = pricing[c][key],
-    v = value(a, key + c);
-  if (!v || v === "unsure") return Infinity;
-  return cuts.length ? (cuts[+v] ?? Infinity) : +v;
-}
 const labels = { ...services.branding, ...services.marketing, ...services.ai };
 const goalMatches: Record<string, string[]> = {
   brand: ["brand-strategy", "identity", "refresh"],
-  launch: ["new-website", "landing-page", "ecommerce"],
+  launch: ["new-website", "redesign", "landing-page", "ecommerce"],
   improve: ["website-review", "redesign", "conversion", "copywriting"],
   sell: ["ecommerce", "conversion", "quotes"],
   enquiries: [
@@ -193,54 +187,147 @@ function priorities(
   );
 }
 
-function match(a: Answers, ids: string[]) {
-  const has = (...keys: string[]) => any(ids, ...keys);
+function matchProject(a: Answers, initial: string[]) {
+  const has = (...keys: string[]) => any(initial, ...keys);
   const brand = has("identity", "refresh", "brand-strategy");
   const site = has("new-website", "redesign", "ecommerce");
-  const campaigns =
-    has("strategy", "google-ads", "social-ads", "management", "conversion") ||
-    (has("seo", "content") &&
-      any(list(a, "goals"), "sales", "visibility", "enquiries"));
+  // Only a deliverable in the larger package can justify an upgrade.
+  const campaigns = has("strategy", "google-ads", "social-ads");
   const systems =
     has("integrations", "apps") &&
-    (has("agents", "automation", "teams", "leads", "quotes") ||
+    (has("agents", "automation", "leads", "quotes") ||
       a.platform === "Bespoke / full-stack development" ||
-      /two.way|sync|multiple systems/i.test(value(a, "features")));
+      /two.way|bidirectional|multiple systems/i.test(value(a, "features")));
   const requested =
     wantsPackage(a) && Object.hasOwn(packages, value(a, "package"))
       ? (a.package as Package)
       : undefined;
   let pkg: Package | undefined;
   if (a.approach !== "project" && a.approach !== "monthly" && site) {
-    if (systems && campaigns && selected(a).length === 3) pkg = "stratospheric";
+    if (systems && campaigns) pkg = "stratospheric";
     else if (brand && campaigns) pkg = "growth";
     else if (
-      brand &&
+      has("identity") &&
       has("new-website", "ecommerce") &&
       !has("redesign") &&
       a.platform !== "Bespoke / full-stack development"
     )
       pkg = "launch";
   }
-  const { monthly } = terms(a);
-  const web = has("website-support"),
-    marketing = has("management", "social"),
-    ai = has("ai-support", "teams");
-  let support: Partner | undefined;
-  if (monthly) {
-    if (web && marketing && ai) support = "full";
-    else if (!ai && !(web && marketing)) {
-      if (web || (!marketing && building(ids))) support = "care";
-      else if (
-        marketing ||
-        ids.some((k) => Object.hasOwn(services.marketing, k))
-      )
-        support = "marketing";
-    }
-  }
-  return { pkg, requested, support, systems };
+  return { pkg, requested, systems };
 }
 
+function matchSupport(recurring: string[]): Partner | undefined {
+  const web = recurring.includes("website-support"),
+    marketing = recurring.some((k) => Object.hasOwn(services.marketing, k)),
+    ai = any(recurring, "ai-support", "teams");
+  if (web && marketing && ai) return "full";
+  if (ai || (web && marketing)) return;
+  if (web) return "care";
+  if (marketing) return "marketing";
+}
+
+const focus: Record<string, string> = {
+  brand:
+    "customers should recognise the business wherever they first come across it",
+  launch:
+    "the new website should make it easy to understand the offer and take the next step",
+  improve:
+    "the most useful website changes will remove the obstacles visitors encounter on their way to an enquiry",
+  sell: "buyers need a clear route from choosing a product or service to completing payment",
+  enquiries: "the key measure is how many suitable prospects get in touch",
+  sales: "the priority is to turn more expressions of interest into orders",
+  visibility:
+    "being found for a specific service matters more than attracting visits from unrelated searches",
+  social:
+    "the best measure of progress is how often a post starts a conversation with a potential customer",
+  ai: "the best place to trial AI is a familiar task whose results the team can check",
+  automate:
+    "the safest way to automate repetitive tasks is to test one handover at a time",
+  support: "regular support should take a recurring job off the team’s hands",
+};
+function short(a: Answers, key: string) {
+  const s = value(a, key)
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "");
+  return s.length > 90 ? s.slice(0, 87).replace(/\s+\S*$/, "") + "…" : s;
+}
+function phrase(s: string) {
+  return s.replace(
+    /^(Manual|Following|Producing|Sending|Preparing|Improving|Responding|Quoting|Local|Small|Busy|New|Existing|Young|Families|People|Homeowners|Businesses|Customers|Parents|Reduce|Managing|Tracking|Increasing|Converting|Data|Late|Slow|Chasing|Booking|Updating|Repeating|Copying|Ten|More|Faster)\b/,
+    (word) => word.toLowerCase(),
+  );
+}
+function marketArea(a: Answers) {
+  const market = short(a, "markets");
+  if (!market) return "";
+  if (/^(in|across|around|throughout) /i.test(market))
+    return " " + market[0].toLowerCase() + market.slice(1);
+  if (/^(nationwide|worldwide|globally|online|uk-wide)$/i.test(market))
+    return " " + market.replace(/^([NWOG])/, (x) => x.toLowerCase());
+  return (
+    " in " +
+    (/^(UK|USA?|United Kingdom|United States|Midlands|South West|North West)$/i.test(
+      market,
+    )
+      ? "the "
+      : "") +
+    market
+  );
+}
+function software(a: Answers) {
+  const s = short(a, "software").replace(/^(we|i) (currently )?use /i, "");
+  return /^(none|nothing|no|n\/a|no software)$/i.test(s) ? "" : s;
+}
+function executiveSummary(a: Answers, primary: string, first: string) {
+  const area = marketArea(a),
+    tools = software(a),
+    task = short(a, "process") || short(a, "tasks");
+  const business = value(a, "businessName") || "your business";
+  const aim =
+    focus[primary] ??
+    (Object.hasOwn(services.ai, first)
+      ? "a useful first test is whether the team can save time without introducing errors"
+      : Object.hasOwn(services.marketing, first)
+        ? "the first question is which channel brings in customers who are ready to buy"
+        : first === "ecommerce"
+          ? "the first test is whether a customer can complete a purchase on a phone"
+          : "the first test is whether a new customer can explain the offer and see what to do next");
+  const lines = ["For " + business + ", " + aim + "."];
+  if (area)
+    lines.push(
+      "Start with " +
+        (phrase(short(a, "audience")) || "customers") +
+        area +
+        ".",
+    );
+  if (task && !/^(none|nothing|no|n\/a)$/i.test(task)) {
+    if (/^(we|our|i|my|it|the team)\b/i.test(task)) {
+      const detail = task
+        .replace(/^we\b/i, "you")
+        .replace(/^our\b/i, "your")
+        .replace(/^my\b/i, "your")
+        .replace(/^I am\b/i, "you are")
+        .replace(/^I\b/i, "you");
+      lines.push("You mentioned that " + detail + ".");
+    } else if (
+      /^(improve|reduce|speed up|simplify|automate|cut|save|increase)\b/i.test(
+        task,
+      )
+    )
+      lines.push(
+        "The first step is to " + task[0].toLowerCase() + task.slice(1) + ".",
+      );
+    else lines.push("We’d look first at " + phrase(task) + ".");
+  }
+  if (tools)
+    lines.push(
+      "Check what’s possible with " +
+        tools +
+        " before paying for new software.",
+    );
+  return lines.join(" ");
+}
 export function getRecommendation(a: Answers) {
   const ids = picks(a),
     has = (...keys: string[]) => any(ids, ...keys),
@@ -252,7 +339,14 @@ export function getRecommendation(a: Answers) {
     : g.length === 1
       ? g[0]
       : "unsure";
-  const { pkg, requested, support, systems } = match(a, ids);
+  const initial = t.initial ? ids.filter((k) => !ongoing.includes(k)) : [];
+  const recurring = ids.filter((k) => !initial.includes(k));
+  // A monthly-only website request also needs a separately quoted build.
+  if (a.approach === "monthly" && !recurring.length && building(initial))
+    recurring.push("website-support");
+  const { pkg, requested, systems } = matchProject(a, initial);
+  const support = t.monthly ? matchSupport(recurring) : undefined;
+
   const objective =
     primary === "unsure"
       ? has("ecommerce")
@@ -268,13 +362,26 @@ export function getRecommendation(a: Answers) {
   const projectRate = pkg && publishedRate(c, pkg),
     monthlyRate = support && publishedRate(c, support);
   const urgent = a.time === "asap" || a.time === "month";
-  const low = (key: "initial" | "monthly", rate?: number) =>
-    rate !== undefined &&
-    (pricing[c][key].length ? rate >= ceiling(a, key) : rate > ceiling(a, key));
-  const tight =
+  const projectBudget = budgetLimit(a, "initial"),
+    monthlyBudget = budgetLimit(a, "monthly");
+  const outsideProject = projectBudget.excludes(projectRate),
+    outsideMonthly = monthlyBudget.excludes(monthlyRate);
+  // The lowest bands prompt a smaller brief for bespoke work. These are
+  // planning choices, never an inference about an unpublished minimum fee.
+  const smallProject =
     t.initial &&
-    value(a, "initial" + c) === "0" &&
-    pricing[c].initial.length > 0;
+    (outsideProject ||
+      (projectRate === undefined &&
+        (projectBudget.band === 0 ||
+          (pkg === "stratospheric" && projectBudget.band === 1) ||
+          projectBudget.amount !== undefined)));
+  const smallMonthly =
+    t.monthly &&
+    (outsideMonthly ||
+      (monthlyRate === undefined &&
+        (monthlyBudget.band === 0 ||
+          (support === "full" && monthlyBudget.band === 1) ||
+          monthlyBudget.amount !== undefined)));
   const complex =
     systems ||
     has("apps", "ecommerce") ||
@@ -287,7 +394,7 @@ export function getRecommendation(a: Answers) {
       requested === "stratospheric"
         ? "a website, coordinated campaigns and connected business systems"
         : requested === "growth"
-          ? "a brand, a website and a marketing campaign"
+          ? "a brand, a website and a marketing strategy or campaign set-up"
           : "a new website and a brand identity";
     constraints.push(
       packages[requested].title +
@@ -295,7 +402,9 @@ export function getRecommendation(a: Answers) {
         missing +
         ". " +
         (pkg
-          ? "Your current scope is closer to " + packages[pkg].title + "."
+          ? pkg === "growth" && requested === "launch"
+            ? "Your campaign work calls for the additional marketing provision in Growth."
+            : "Your current scope is closer to " + packages[pkg].title + "."
           : "Your selections call for a tailored brief instead."),
     );
   }
@@ -328,77 +437,102 @@ export function getRecommendation(a: Answers) {
     constraints.push(
       "You selected ongoing work with a one-off arrangement. We’ll agree the handover first and quote any continuing service separately.",
     );
-  const limitedMonthly =
-    t.monthly &&
-    value(a, "monthly" + c) === "0" &&
-    pricing[c].monthly.length > 0 &&
-    ids.filter((k) => ongoing.includes(k)).length > 1;
-  if (limitedMonthly && !monthlyRate)
-    constraints.push(
-      "With several ongoing needs and a limited monthly budget, choose one regular task to price first. We’ll confirm the fee before adding more work.",
-    );
-  const budgetConflict =
-    low("initial", projectRate) || low("monthly", monthlyRate);
-  if (low("initial", projectRate))
+  if (outsideProject)
     constraints.push(
       packages[pkg!].title +
         " starts at " +
         money(projectRate!, c) +
-        ", outside your project budget. This is a comparison price for the complete package.",
+        ", outside your project budget. The complete package is shown for comparison only.",
+    );
+  else if (smallProject && pkg)
+    constraints.push(
+      packages[pkg].title +
+        " needs a separate quote. We’ll price a smaller first phase against your project budget before considering the full package.",
     );
   if (
     requested &&
     requested !== pkg &&
-    low("initial", publishedRate(c, requested))
+    projectBudget.excludes(publishedRate(c, requested))
   )
     constraints.push(
       "The starting price for your preferred " +
         packages[requested].title +
         " package exceeds your budget.",
     );
-  if (low("monthly", monthlyRate))
+  if (outsideMonthly)
     constraints.push(
-      "The proposed partnership exceeds your monthly budget. Start with one recurring task.",
+      "The full monthly service exceeds your budget. We’ll quote for one recurring task separately.",
     );
+  else if (smallMonthly && recurring.length > 1)
+    constraints.push(
+      (monthlyBudget.amount === undefined
+        ? "With a limited monthly budget,"
+        : "To check the fit with your monthly budget,") +
+        " start with one recurring task. " +
+        (support === "full"
+          ? "Full Partnership can wait until the wider work has been costed."
+          : "We’ll price the other services separately."),
+    );
+  const ranked = priorities(a, ids, primary, smallProject || urgent);
+  const projectFirst = ranked.find((k) => initial.includes(k));
+  const supportFirst =
+    ranked.find((k) => recurring.includes(k)) ?? recurring[0];
+  const pilot = smallProject ? (projectFirst ?? ranked[0]) : undefined;
+  const monthlyPilot = smallMonthly ? supportFirst : undefined;
   const phased =
-    budgetConflict ||
-    limitedMonthly ||
-    (tight && ids.length > 1) ||
-    (urgent && (complex || ids.length > 2)) ||
+    smallProject ||
+    smallMonthly ||
+    (urgent && (complex || initial.length > 2)) ||
     systems;
-  const ranked = priorities(a, ids, primary, phased || urgent);
-  const names = ranked.map((k) => labels[k]),
-    priority = names[0];
-  const title =
-    limitedMonthly && !t.initial
+  const names = ranked.map((k) => labels[k]);
+  const supportTitle =
+    smallMonthly &&
+    (support === "full" || outsideMonthly || recurring.length > 1 || !support)
       ? "Focused monthly support"
-      : low("initial", projectRate)
-        ? "A phased start towards " + packages[pkg!].title
-        : pkg
-          ? packages[pkg].title
-          : !t.initial && support
-            ? partners[support]
-            : names.length === 1
-              ? priority
-              : t.initial
-                ? "Individual services"
-                : "Tailored monthly support";
-  const target = value(a, "target"),
-    audience = value(a, "audience"),
-    market = value(a, "markets"),
+      : support
+        ? partners[support]
+        : "Tailored monthly support";
+  const title = !t.initial
+    ? supportTitle
+    : pkg
+      ? (smallProject ? "A phased start towards " : "") + packages[pkg].title
+      : smallProject
+        ? "A focused first project"
+        : names.length === 1
+          ? names[0]
+          : "Individual services";
+  const phase = [
+    pilot && firstPhase[pilot],
+    monthlyPilot && monthlyPilot !== pilot && firstPhase[monthlyPilot],
+  ]
+    .filter(Boolean)
+    .join(". ");
+  const prioritiesText = [
+    ...(pilot
+      ? [firstPhase[pilot]]
+      : ranked
+          .filter((k) => initial.includes(k))
+          .slice(0, phased ? 2 : 3)
+          .map((k) => labels[k])),
+    ...(monthlyPilot
+      ? [firstPhase[monthlyPilot]]
+      : t.monthly
+        ? [supportFirst ? labels[supportFirst] : supportTitle]
+        : []),
+  ];
+  if (!prioritiesText.length) prioritiesText.push(names[0]);
+  const target = short(a, "target"),
+    audience = phrase(short(a, "audience")),
     industry = value(a, "industry"),
-    tools = value(a, "software"),
+    tools = software(a),
     task = value(a, "process") || value(a, "tasks");
   const audienceLine =
-    audience || market
-      ? "Test the first version with " +
-        (audience || "prospective customers") +
-        (market ? " in " + market : "") +
-        "."
+    audience && !marketArea(a)
+      ? "Test the first version with " + audience + "."
       : "";
   const reasons: Record<string, string> = {
     launch:
-      "A shared brief for your identity, copy and new site will give customers a consistent first impression.",
+      "Launch brings the identity, copy and website into one brief, so the design and messaging can be agreed together.",
     growth:
       "Plan the campaign alongside the new pages so that each advert or search result leads to a relevant offer.",
     stratospheric:
@@ -406,32 +540,23 @@ export function getRecommendation(a: Answers) {
   };
   const individualReason = Object.hasOwn(services.ai, ranked[0])
     ? systems
-      ? "Test a single handover between systems before connecting the entire process."
-      : "Start with a task your team can check by hand. That gives you a baseline for both time saved and accuracy."
+      ? "A test with one shared record will reveal conflicting updates before you connect the wider system."
+      : "A supervised trial lets your team check accuracy and time saved before changing the way they work."
     : Object.hasOwn(services.marketing, ranked[0])
-      ? value(a, "activity")
-        ? "Compare your first test with the results of your current activity (“" +
-          value(a, "activity") +
-          "”) before increasing spend."
-        : "Choose one audience and one channel first so you can tell which enquiries come from the work."
+      ? "Tracking one channel from first visit to sale will show which enquiries justify further spending."
       : has("brand-strategy", "identity", "refresh")
-        ? "Agree what customers should recognise and remember about you before investing in finished designs."
-        : "Check what a visitor needs to do on the site before committing to layouts or software.";
+        ? "A clear visual direction helps customers recognise you across different channels."
+        : "A clear route from the first visit to an enquiry makes it easier to see where customers need help.";
   const why = pkg
     ? reasons[pkg]
     : !t.initial && support === "care"
-      ? "Regular checks on forms, content and updates will help you catch problems before they cost you enquiries."
+      ? "Regular checks on forms and content can catch problems before they cost you enquiries."
       : individualReason;
-  const phase = phased
-    ? "Start with one piece of work — " +
-      priority +
-      ". " +
-      (urgent ? "Agree what can realistically begin this month. " : "") +
-      (ranked[1]
-        ? "Check its impact before setting a budget for the next priority."
-        : "Agree a limited pilot and its cost before proceeding.")
-    : "";
   const notes: string[] = [];
+  if (urgent && (complex || initial.length > 2))
+    notes.push(
+      "For a start this month, agree the first deliverable and check availability before setting a launch date.",
+    );
   if (systems)
     notes.push(
       "Map the records shared between systems and agree which tool owns each update.",
@@ -440,13 +565,16 @@ export function getRecommendation(a: Answers) {
     notes.push(
       "Trial one repeatable task with your existing tools before considering a wider integration.",
     );
-  if (building(ids) && pkg !== "launch") notes.push(launchBenefit);
+  if (building(ids) && pkg !== "launch")
+    notes.push(
+      smallProject
+        ? "A future website build would include one month of post-launch support."
+        : launchBenefit,
+    );
   if (a.platform === "Squarespace") notes.push(partnerBenefit);
   if (has("ecommerce") && value(a, "products"))
     notes.push(
-      "Use a sample of your range (“" +
-        value(a, "products") +
-        "”) to test product variations, checkout and fulfilment.",
+      "Test product variations, checkout and fulfilment with a small sample of your range.",
     );
   if (any([value(a, "booking")], "Both", "Memberships", "Bookings"))
     notes.push(
@@ -456,102 +584,130 @@ export function getRecommendation(a: Answers) {
     notes.push(
       "Schedule copy and photography before agreeing the page layouts.",
     );
-  if (value(a, "features"))
-    notes.push(
-      "Check feasibility before choosing a platform for “" +
-        value(a, "features") +
-        "”.",
-    );
-  const scope = ranked
-    .filter((k) => !pkg || !covered[pkg].includes(k))
-    .map((k) => labels[k]);
-  if (pkg === "growth" || pkg === "launch") {
-    if (has("seo"))
-      scope.splice(
-        scope.indexOf(labels.seo),
-        1,
-        "Ongoing SEO beyond the included foundations",
-      );
-    if (pkg === "growth" && has("google-ads", "social-ads")) {
-      for (const key of ["google-ads", "social-ads"])
-        if (has(key))
-          scope.splice(
-            scope.indexOf(labels[key]),
-            1,
-            labels[key] + " management after campaign set-up",
-          );
+  const scope: string[] = [],
+    management: string[] = [];
+  for (const k of ranked) {
+    if (recurring.includes(k)) {
+      management.push(labels[k]);
+      continue;
     }
+    if (pkg && k === "seo") {
+      if (pkg !== "stratospheric")
+        management.push("Ongoing SEO beyond the included foundations");
+      continue;
+    }
+    if (pkg && pkg !== "launch" && any([k], "google-ads", "social-ads")) {
+      management.push(labels[k] + " management after campaign set-up");
+      continue;
+    }
+    if (!pkg || !covered[pkg].includes(k))
+      scope.push(
+        k === "ecommerce" && pkg
+          ? "Product migration, checkout and fulfilment"
+          : labels[k],
+      );
   }
-  if (pkg && any([value(a, "booking")], "Bookings", "Memberships", "Both"))
+  if (any([value(a, "booking")], "Bookings", "Memberships", "Both"))
     scope.push("Booking or membership functionality");
-  if (pkg && value(a, "features"))
-    scope.push("Custom features and integrations beyond the package");
+  if (value(a, "features"))
+    scope.push("Custom features beyond the agreed specification");
   if (
     pkg &&
     a.platform === "Bespoke / full-stack development" &&
     pkg !== "stratospheric"
   )
     scope.push("Bespoke development beyond the standard site");
-  if (t.initial && t.monthly && !has(...ongoing))
-    scope.push(
-      support
-        ? partners[support] + " after handover"
-        : "Monthly support after handover",
+  if (t.monthly && !recurring.some((k) => ids.includes(k)))
+    management.push(
+      support ? partners[support] : "Monthly tasks to agree at handover",
     );
+  const includesTitle = smallProject
+    ? "Full package for comparison"
+    : "Package includes";
+  const supportScope =
+    smallMonthly && recurring.length > 1
+      ? "Wider ongoing work to quote separately"
+      : "Ongoing work to quote separately";
   const rate = (n?: number) =>
-    n ? "From " + money(n, c) : "Bespoke " + c + " quote after scoping";
+    n !== undefined
+      ? "From " + money(n, c)
+      : "Bespoke " + c + " quote after scoping";
   const costs: Record<string, string> = {
-    "Initial project": t.initial
-      ? low("initial", projectRate)
-        ? "First phase to be quoted separately. Full " +
-          packages[pkg!].title +
-          " package · " +
-          rate(projectRate)
-        : rate(projectRate)
-      : "No initial development identified",
+    "Initial project": !t.initial
+      ? "No initial development identified"
+      : smallProject
+        ? pkg && projectRate !== undefined
+          ? "First phase to be quoted separately. Full " +
+            packages[pkg].title +
+            " package · " +
+            rate(projectRate)
+          : "First phase · " + rate()
+        : rate(projectRate),
   };
   if (t.monthly)
     costs["Monthly support"] =
-      (support ? partners[support] + " · " : "") +
-      rate(monthlyRate) +
-      (monthlyRate ? " / month" : "") +
-      (building(ids) ? " · Website care begins after the included month." : "");
+      supportTitle +
+      " · " +
+      rate(smallMonthly ? undefined : monthlyRate) +
+      (monthlyRate !== undefined && !smallMonthly ? " / month" : "") +
+      (building(ids) &&
+      recurring.includes("website-support") &&
+      (!smallMonthly || supportFirst === "website-support")
+        ? smallProject
+          ? " · If you go ahead with the build, paid care starts after the included month."
+          : " · Paid care starts after the included month."
+        : "");
   costs["Advertising spend"] =
     (value(a, "spend")
       ? "Current spend " + money(Number(a.spend), c) + " / month. "
       : "") + "Media spend is separate from our fees.";
   costs["Hosting & subscriptions"] =
-    "Hosting and third-party subscriptions are separate.";
-  if (pkg && has("ecommerce"))
-    notes.push(
-      "The website allowance covers the core site. Product migration, checkout and fulfilment need a separate brief.",
-    );
-  if (support === "full")
-    notes.push(
-      "You’ve asked for ongoing website, marketing and AI support. Agree a monthly allocation for each area before choosing a full partnership.",
-    );
+    "Allow separately for hosting, licences and third-party subscriptions.";
   const approvals: string[] = [];
-  if (t.monthly && !monthlyRate) approvals.push("Monthly rate");
-  if (c === "USD" && (!projectRate || (t.monthly && !monthlyRate)))
+  if (t.monthly && (monthlyRate === undefined || smallMonthly))
+    approvals.push("Monthly rate");
+  if (
+    c === "USD" &&
+    ((t.initial && projectRate === undefined) ||
+      (t.monthly && monthlyRate === undefined))
+  )
     approvals.push("USD pricing");
-  if (scope.length || (!pkg && t.initial))
+  if (scope.length || smallProject || (!pkg && t.initial))
     approvals.push("Individual scope and fees");
-  const tips = [actions[ranked[0]]];
+  if (pkg && projectRate === undefined)
+    approvals.push(packages[pkg].title + " pricing");
+  const tips = [
+    actions[
+      pilot ??
+        (!t.initial ? monthlyPilot : undefined) ??
+        projectFirst ??
+        ranked[0]
+    ],
+  ];
   if (tools || task)
     tips.push(
-      "Run one example of " +
-        (task ? "“" + task + "”" : "the current process") +
-        (tools ? " in " + tools : "") +
-        " and record the time taken and any manual corrections.",
+      "Time a typical task" +
+        (tools ? " using " + tools : "") +
+        " and record any manual corrections before testing a change.",
     );
-  else if (ranked[1]) tips.push(actions[ranked[1]]);
-  else if (a.stage === "new")
+  else if (projectFirst && monthlyPilot) tips.push(actions[monthlyPilot]);
+  else if (ranked[1] && !pilot && !smallMonthly)
     tips.push(
-      "Show a draft to three potential customers in your sector. Ask them what they would do next and what feels unclear.",
+      actions[
+        ranked.find((k) => k !== (projectFirst ?? ranked[0])) ?? ranked[1]
+      ],
+    );
+  else if (smallMonthly && supportFirst)
+    tips.push(
+      "Agree who will review the first month’s results and which tasks can wait.",
+    );
+  else if (Object.hasOwn(services.ai, ranked[0]))
+    tips.push(
+      "Check the trial against a known example and record any errors before using live data.",
     );
   else
     tips.push(
-      "Use a recent customer enquiry as a test case. Identify where the customer needed help.",
+      "Show the draft to a prospective customer and ask what they would do next.",
     );
   const metric =
     primary === "brand"
@@ -569,13 +725,13 @@ export function getRecommendation(a: Answers) {
     [
       audienceLine,
       target
-        ? "Judge the result against your target of “" + target + "”."
+        ? "Measure progress against your stated target · " + target + "."
         : "Compare " + metric + " before and after the change.",
     ]
       .filter(Boolean)
       .join(" "),
   );
-  const prioritiesText = ranked.slice(0, phased ? 2 : 3).map((k) => labels[k]);
+
   const context = [
     "Industry · " + industry,
     value(a, "team") && "Team · " + value(a, "team"),
@@ -597,12 +753,17 @@ export function getRecommendation(a: Answers) {
       .map((k) => goals[k as keyof typeof goals])
       .join(" · "),
     names,
+    summary: executiveSummary(a, primary, projectFirst ?? ranked[0]),
     why,
     phase,
+    prioritiesTitle: phase ? "Where to start" : "Recommended priorities",
     constraints,
     priorities: prioritiesText,
     context,
     scope,
+    management,
+    includesTitle,
+    supportScope,
     approvals,
     includes: pkg ? packages[pkg].includes : [],
     notes,
@@ -617,9 +778,9 @@ export function getRecommendation(a: Answers) {
         : urgent
           ? "Check availability. "
           : "Confirm the success measure. ") +
-      "Discuss " +
-      priority +
-      " first. " +
+      "First priority · " +
+      prioritiesText[0] +
+      ". " +
       constraints.join(" "),
   };
 }

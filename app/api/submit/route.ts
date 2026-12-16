@@ -3,7 +3,7 @@ import { campaignKeys } from "@/config/client-config";
 import { clean, flow, valid, value } from "@/lib/flow";
 import { getRecommendation } from "@/lib/recommendation";
 import { sendPlan, messages, receipt } from "@/lib/mail";
-import { sharedStore } from "@/lib/receipts";
+import { sharedStore, isSandbox } from "@/lib/receipts";
 import type { Submission } from "@/types/planner";
 
 export const runtime = "nodejs";
@@ -15,12 +15,9 @@ const fail = (status: number, seconds?: number) =>
   );
 export async function POST(request: Request) {
   try {
-    const sandbox =
-      process.env.VERCEL_ENV === "preview" ||
-      (!process.env.VERCEL && process.env.PLANNER_SANDBOX === "1");
     if (!request.headers.get("content-type")?.includes("application/json"))
       return fail(400);
-    const store = sandbox ? null : sharedStore();
+    const store = isSandbox() ? null : sharedStore();
     // Only consume the platform-supplied client address on Vercel.
     if (store) {
       const ip = process.env.VERCEL
@@ -82,6 +79,7 @@ export async function POST(request: Request) {
       plan,
       id: data.id,
       proof: receipt(data),
+      ticket: store.ticket(data.id),
     };
     async function run(onAccepted?: () => void) {
       const delivery = await sendPlan(

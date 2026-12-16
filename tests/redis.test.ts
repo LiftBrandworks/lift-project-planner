@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { sharedStore } from "../lib/receipts";
+import { POST as convert } from "../app/api/submit/conversion/route";
 import { POST } from "../app/api/submit/route";
 const dir = mkdtempSync("/tmp/planner-"),
   socket = dir + "/redis.sock";
@@ -145,11 +146,29 @@ test("stream confirms admin before customer, independent retry, 429 and outage",
     .getReader();
   const first = JSON.parse((await reader.read()).value!);
   assert.ok(first.emailSent && !first.visitorEmailSent && first.proof);
+  const claim = (ticket = first.ticket) =>
+    convert(
+      new Request("http://localhost/api/submit/conversion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: first.id, ticket }),
+      }),
+    );
+  assert.ok(first.ticket);
+  assert.equal((await claim("invalid")).status, 400);
+  assert.deepEqual(await (await claim("0".repeat(64))).json(), {
+    report: false,
+  });
+  outage = true;
+  assert.equal((await claim()).status, 503);
+  outage = false;
+  assert.deepEqual(await (await claim()).json(), { report: true });
   release();
   const last = JSON.parse((await reader.read()).value!);
   assert.ok(last.emailSent && !last.visitorEmailSent);
   assert.ok((await (await post(false, first.proof)).json()).visitorEmailSent);
   for (let n = 0; n < 4; n++) assert.equal((await post()).status, 200);
+  assert.deepEqual(await (await claim()).json(), { report: false });
   const limited = await post();
   assert.equal(limited.status, 429);
   assert.ok(limited.headers.get("Retry-After"));
@@ -160,4 +179,117 @@ test("stream confirms admin before customer, independent retry, 429 and outage",
     "sample@example.invalid",
     "sample@example.invalid",
   ]);
+});
+test("lost submission acknowledgement, fresh session and concurrent conversions", async () => {
+  const fresh = {
+    ...example,
+    id: randomUUID(),
+    answers: { ...example.answers, name: "Session Test" },
+  };
+  const id = await worker().bind(fresh),
+    ticket = worker().ticket(id);
+  assert.equal(await worker().claimConversion(id, ticket), false);
+  assert.equal(await worker().once("brief-" + id, async () => true), true);
+  // The first browser disconnected without acknowledging. A second obtains the same reference.
+  const replay = await worker().bind({ ...fresh, id: randomUUID() });
+  assert.equal(replay, id);
+  assert.ok(
+    await worker().once("brief-" + replay, async () =>
+      assert.fail("duplicate admin"),
+    ),
+  );
+  const results = await Promise.all(
+    Array.from({ length: 12 }, () => worker().claimConversion(replay, ticket)),
+  );
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.ok((await command("TTL", "lift:planner:conversion:" + id)) > 86000);
+  assert.ok(!(await worker().claimConversion(id, ticket)));
+});
+test("expired lease cannot release a replacement worker’s lock", async () => {
+  const id = "brief-" + randomUUID(),
+    key = "lift:planner:mail:" + id;
+  for (const outcome of [true, false]) {
+    await assert.rejects(
+      worker().once(id, async () => {
+        assert.ok(await command("EXPIRE", key, "0"));
+        await command("SET", key, "replacement", "EX", "120");
+        return outcome;
+      }),
+      /Expired/,
+    );
+    assert.equal(await command("GET", key), "replacement");
+    await command("DEL", key);
+  }
+  assert.ok(await worker().once(id, async () => true));
+});
+test("unknown provider outcome retains SMTP lock, idempotent provider can resume after expiry", async () => {
+  for (const safe of [true, false]) {
+    const id = "plan-" + randomUUID(),
+      key = "lift:planner:mail:" + id;
+    await assert.rejects(
+      worker().once(
+        id,
+        async () => {
+          throw Error("no acknowledgement");
+        },
+        safe,
+      ),
+    );
+    const ttl = await command("TTL", key);
+    assert.ok(safe ? ttl > 0 && ttl <= 120 : ttl > 86000);
+    assert.equal(
+      await worker().once(id, async () => assert.fail("duplicate"), safe),
+      false,
+    );
+    if (safe) {
+      await command("EXPIRE", key, "0");
+      assert.ok(await worker().once(id, async () => true, safe));
+    }
+  }
+  const rejected = "brief-" + randomUUID();
+  assert.equal(await worker().once(rejected, async () => false, false), false);
+  assert.ok(await worker().once(rejected, async () => true, false));
+});
+test("lost Redis completion or grant reply cannot duplicate mail or analytics", async () => {
+  const id = randomUUID(),
+    ticket = worker().ticket(id);
+  let lost = 0;
+  const flaky = sharedStore(async (...args) => {
+    const result = await command(...args);
+    if (args[0] === "EVAL" && ++lost !== 2) throw Error("lost reply");
+    return result;
+  }, "test-secret");
+  let sends = 0;
+  assert.ok(
+    await flaky.once("brief-" + id, async () => {
+      sends++;
+      return true;
+    }),
+  );
+  assert.equal(sends, 1);
+  await assert.rejects(flaky.claimConversion(id, ticket), /lost reply/);
+  assert.equal(await worker().claimConversion(id, ticket), false);
+  assert.equal(
+    await worker().once("brief-" + id, async () => assert.fail("duplicate")),
+    true,
+  );
+});
+test("preview does not claim conversions, even for a valid accepted receipt", async () => {
+  const id = randomUUID(),
+    ticket = worker().ticket(id);
+  await worker().once("brief-" + id, async () => true);
+  process.env.VERCEL_ENV = "preview";
+  try {
+    const res = await convert(
+      new Request("http://localhost/api/submit/conversion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ticket }),
+      }),
+    );
+    assert.deepEqual(await res.json(), { report: false });
+  } finally {
+    delete process.env.VERCEL_ENV;
+  }
+  assert.ok(await worker().claimConversion(id, ticket));
 });

@@ -28,7 +28,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
   const costs = Object.entries(p.costs).map(([k, v]) => k + " — " + v);
   const lines = [
     "Plan reference · " + id,
-    p.business,
+    p.summary,
     "Main objective · " + p.objective,
     p.objectives,
     p.context,
@@ -36,12 +36,12 @@ export function messages(data: Submission, p: Plan, inbox: string) {
     ...p.names,
     p.title,
     p.why,
-    "Recommended priorities",
+    p.prioritiesTitle,
     ...p.priorities,
     ...p.constraints,
-    p.phase,
-    ...(p.includes.length ? ["Package includes", ...p.includes] : []),
+    ...(p.includes.length ? [p.includesTitle, ...p.includes] : []),
     ...(p.scope.length ? ["To scope separately", ...p.scope] : []),
+    ...(p.management.length ? [p.supportScope, ...p.management] : []),
     ...p.notes,
     "Indicative investment",
     ...costs,
@@ -89,13 +89,8 @@ export function messages(data: Submission, p: Plan, inbox: string) {
     ].join("\n\n"),
     html:
       '<div style="background:#f4f3ef;padding:16px"><div style="margin:auto;max-width:600px;background:white;font:16px/1.55 Arial,sans-serif;color:#252525"><div style="padding:28px;background:#252525;color:#D2B174;letter-spacing:3px;font-weight:bold">LIFT BRANDWORKS</div><div style="padding:28px"><h1 style="font-size:28px;line-height:1.1">YOUR PERSONALISED GROWTH PLAN</h1>' +
-      paragraph(
-        "Hi " +
-          p.firstName +
-          ", here’s where I’d start with " +
-          p.business +
-          ".",
-      ) +
+      paragraph("Hi " + p.firstName + ", here’s our recommendation.") +
+      paragraph(p.summary) +
       paragraph("Plan reference · " + id) +
       heading("Main objective") +
       paragraph(p.objective) +
@@ -105,16 +100,18 @@ export function messages(data: Submission, p: Plan, inbox: string) {
       paragraph(p.names.join(" · ")) +
       heading(p.title) +
       paragraph(p.why) +
-      heading("Recommended priorities") +
+      heading(p.prioritiesTitle) +
       "<ol>" +
       p.priorities.map((x) => "<li>" + escape(x) + "</li>").join("") +
       "</ol>" +
       p.constraints.map(paragraph).join("") +
-      paragraph(p.phase) +
-      (p.includes.length ? heading("Package includes") : "") +
+      (p.includes.length ? heading(p.includesTitle) : "") +
       paragraph(p.includes.join(" · ")) +
       (p.scope.length
         ? heading("To scope separately") + paragraph(p.scope.join(" · "))
+        : "") +
+      (p.management.length
+        ? heading(p.supportScope) + paragraph(p.management.join(" · "))
         : "") +
       p.notes.map(paragraph).join("") +
       heading("Indicative investment") +
@@ -167,13 +164,20 @@ export async function deliver(message: Message, key: string) {
     connectionTimeout: 8000,
     socketTimeout: 15000,
   });
-  const receipt = await smtp.sendMail({
-    from,
-    ...message,
-    html: message.html || undefined,
-    messageId: "<" + key + "@liftbrandworks.com>",
-  });
-  return receipt.accepted.length > 0;
+  try {
+    const receipt = await smtp.sendMail({
+      from,
+      ...message,
+      html: message.html || undefined,
+      messageId: "<" + key + "@liftbrandworks.com>",
+    });
+    return receipt.accepted.length > 0;
+  } catch (error) {
+    // SMTP negative replies are definitive. A disconnect after DATA is not.
+    const code = (error as { responseCode?: number }).responseCode;
+    if (code && code >= 400 && code < 600) return false;
+    throw error;
+  }
 }
 
 // A returned receipt lets a partial retry skip the brief even on a cold worker.
@@ -195,17 +199,24 @@ export async function sendPlan(
   onAccepted?: () => void,
 ) {
   const { admin, customer } = messages(data, p, inbox);
-  const key = data.id;
+  const key = data.id,
+    idempotent = !!process.env.RESEND_API_KEY;
   let emailSent = false,
     visitorEmailSent = false;
   try {
     emailSent =
       (!!proof && proof === receipt(data)) ||
-      (await store.once("brief-" + key, () => send(admin, "brief-" + key)));
+      (await store.once(
+        "brief-" + key,
+        () => send(admin, "brief-" + key),
+        idempotent,
+      ));
     if (emailSent) {
       onAccepted?.();
-      visitorEmailSent = await store.once("plan-" + key, () =>
-        send(customer, "plan-" + key),
+      visitorEmailSent = await store.once(
+        "plan-" + key,
+        () => send(customer, "plan-" + key),
+        idempotent,
       );
     }
   } catch {

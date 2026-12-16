@@ -94,6 +94,9 @@ test("back, edit, failed delivery, stable retry and only one conversion", async 
   await next(p);
   await p.locator("#name").fill("Jo Example");
   await next(p);
+  await p.route("**/api/submit/conversion", (r) =>
+    r.fulfill({ json: { report: true } }),
+  );
   const ids: string[] = [];
   await p.route("**/api/submit", async (route) => {
     ids.push(route.request().postDataJSON().id);
@@ -101,7 +104,13 @@ test("back, edit, failed delivery, stable retry and only one conversion", async 
       return route.fulfill({ status: 503, json: { emailSent: false } });
     const body = await (await route.fetch()).json();
     return route.fulfill({
-      json: { emailSent: true, visitorEmailSent: true, plan: body.plan },
+      json: {
+        emailSent: true,
+        visitorEmailSent: true,
+        plan: body.plan,
+        id: body.id,
+        ticket: "test",
+      },
     });
   });
   await next(p);
@@ -113,9 +122,9 @@ test("back, edit, failed delivery, stable retry and only one conversion", async 
   await p.locator("footer button[type=submit]").dblclick();
   await expect(p.locator(".result")).toBeVisible();
   expect(ids).toEqual([ids[0], ids[0]]);
-  expect(await p.evaluate(() => Reflect.get(window, "dataLayer"))).toHaveLength(
-    1,
-  );
+  await expect
+    .poll(() => p.evaluate(() => Reflect.get(window, "dataLayer")))
+    .toHaveLength(1);
 });
 test("Squarespace code block grows and shrinks", async ({
   page: p,
@@ -230,7 +239,7 @@ test("mobile navigation reachable and explicit objective persists through review
   await next(p);
   for (let i = 0; i < 5; i++) await fill(p);
   await expect(p.locator(".preview")).toContainText(
-    "Search engine optimisation",
+    "A revised search title and description for one priority page",
   );
   await next(p);
   await fill(p);
@@ -277,6 +286,11 @@ test("admin acceptance converts once even when the customer delivery fails twice
   page: p,
 }) => {
   await run(p, "service=identity");
+  let grants = 0;
+  await p.route("**/api/submit/conversion", (r) => {
+    grants++;
+    return r.fulfill({ json: { report: true } });
+  });
   let calls = 0;
   await p.route("**/api/submit", async (r) => {
     const payload = r.request().postDataJSON();
@@ -289,6 +303,7 @@ test("admin acceptance converts once even when the customer delivery fails twice
       emailSent: true,
       visitorEmailSent: false,
       proof: "accepted",
+      ticket: "test",
     };
     await r.fulfill({
       contentType: "application/x-ndjson",
@@ -303,13 +318,14 @@ test("admin acceptance converts once even when the customer delivery fails twice
   const retry = p.getByRole("button", { name: "Retry my email" });
   await expect(retry).toBeVisible();
   const events = () => p.evaluate(() => Reflect.get(window, "dataLayer"));
-  expect(await events()).toHaveLength(1);
+  await expect.poll(events).toHaveLength(1);
   await retry.click();
   await expect(retry).toBeVisible();
   await retry.click();
   await expect(p.locator(".result")).toContainText("Your plan has been sent");
-  expect(await events()).toHaveLength(1);
+  await expect.poll(events).toHaveLength(1);
   expect(calls).toEqual(3);
+  expect(grants).toBe(1);
 });
 test("throttling retains answers, sandbox never converts", async ({
   page: p,
@@ -332,4 +348,95 @@ test("throttling retains answers, sandbox never converts", async ({
   expect(
     await p.evaluate(() => Reflect.get(window, "dataLayer")),
   ).toBeUndefined();
+});
+test("Launch and monthly marketing stay separate through preview, results and both emails", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 375, height: 760 });
+  await p.goto("/?package=launch&support=marketing");
+  await p.locator(".fields.stage").waitFor();
+  await fill(p);
+  await p.getByText("Launch a new website", { exact: true }).click();
+  await next(p);
+  for (let i = 0; i < 4; i++) await fill(p);
+  await p
+    .locator("#initialGBP")
+    .selectOption({ label: "£1,500 to under £3,000" });
+  await p
+    .locator("#monthlyGBP")
+    .selectOption({ label: "£500 to under £1,000" });
+  await p.locator("#time").selectOption("month");
+  await next(p);
+  await expect(p.locator(".preview h2")).toHaveText("Launch");
+  await expect(p.locator(".preview")).not.toContainText("Growth");
+  await next(p);
+  await fill(p);
+  await next(p);
+  await expect(p.locator(".result")).toContainText(
+    "For Little Studio, the new website should",
+  );
+  await p.getByText("Preview customer email", { exact: true }).click();
+  await p.getByText("Preview Rob’s enquiry", { exact: true }).click();
+  for (const view of [
+    p.locator(".costs"),
+    p.frameLocator('iframe[title="Customer email"]').locator("body"),
+    p.locator("pre"),
+  ]) {
+    await expect(view).toContainText("From £1,500");
+    await expect(view).toContainText("Marketing & Growth");
+    await expect(view).not.toContainText("£3,000 package");
+    await expect(view).not.toContainText("included month");
+  }
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+test("two isolated sessions acknowledge the same lead, recover a failed claim and report only once", async ({
+  browser,
+  baseURL,
+}) => {
+  let claims = 0,
+    sends = 0;
+  const id = "3b4a208b-7f83-4e0c-b898-e256e04eafcd";
+  for (let i = 0; i < 2; i++) {
+    const p = await browser.newPage({ baseURL });
+    await run(p, "service=identity");
+    await p.route("**/api/submit", async (r) => {
+      sends++;
+      const { plan } = await (await r.fetch()).json();
+      await r.fulfill({
+        json: {
+          id,
+          plan,
+          emailSent: true,
+          visitorEmailSent: true,
+          ticket: "signed",
+        },
+      });
+    });
+    await p.route("**/api/submit/conversion", async (r) => {
+      expect(r.request().postDataJSON()).toEqual({ id, ticket: "signed" });
+      claims++;
+      if (claims === 1) return r.fulfill({ status: 503 });
+      await r.fulfill({ json: { report: claims === 2 } });
+    });
+    await next(p);
+    await expect(p.locator(".result")).toBeVisible();
+    await expect.poll(() => claims).toBe(i + 2);
+    const events = () => p.evaluate(() => Reflect.get(window, "dataLayer"));
+    if (i === 0)
+      await expect.poll(events).toEqual([
+        {
+          event: "generate_lead",
+          event_id: id,
+          lead_source: "growth_planner",
+        },
+      ]);
+    else {
+      await p.waitForLoadState("networkidle");
+      expect(await events()).toBeUndefined();
+    }
+    await p.close();
+  }
+  expect(sends).toBe(2);
 });

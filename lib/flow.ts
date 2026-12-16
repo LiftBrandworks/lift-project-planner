@@ -131,6 +131,25 @@ const choice = (
 ): Field => ({ id, label, options, kind });
 const options = (...labels: string[]) =>
   Object.fromEntries(labels.map((x) => [x, x]));
+// Each band includes its lower limit and excludes the next cut. A typed
+// amount, in contrast, is an inclusive maximum in the chosen currency.
+export function budgetLimit(a: Answers, key: "initial" | "monthly") {
+  const c = currency(a),
+    cuts = pricing[c][key],
+    answer = value(a, key + c);
+  const stated = !!answer && answer !== "unsure";
+  const band = stated && cuts.length ? Number(answer) : undefined;
+  const amount = stated && !cuts.length ? Number(answer) : undefined;
+  return {
+    band,
+    amount,
+    excludes(rate?: number) {
+      if (rate === undefined) return false;
+      if (amount !== undefined) return rate > amount;
+      return band !== undefined && rate >= (cuts[band] ?? Infinity);
+    },
+  };
+}
 export function budget(a: Answers, key: "initial" | "monthly"): Field {
   const c = currency(a),
     cuts = pricing[c][key],
@@ -148,10 +167,10 @@ export function budget(a: Answers, key: "initial" | "monthly"): Field {
     String(i),
     i === 0
       ? "Under " + money(n, c)
-      : money(cuts[i - 1], c) + "–" + money(n, c),
+      : money(cuts[i - 1], c) + " to under " + money(n, c),
   ]);
   entries.push(
-    [String(cuts.length), money(cuts[cuts.length - 1], c) + "+"],
+    [String(cuts.length), money(cuts[cuts.length - 1], c) + " or more"],
     [
       "unsure",
       key === "initial" ? "I'd like your recommendation" : "Not sure yet",
