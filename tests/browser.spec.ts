@@ -321,6 +321,43 @@ test("the widget uses the site’s Lato 700 headings at desktop and mobile width
     ).toBe(true);
   }
 });
+test("planner headings and balloon pattern adapt to screen size and reduced motion", async ({
+  page: p,
+}) => {
+  for (const [width, cover, tile, question] of [
+    [1366, 68, 432, 39.614],
+    [390, 39, 264, 24],
+  ]) {
+    await p.setViewportSize({ width, height: 800 });
+    await p.goto("/embed");
+    const heading = p.locator("h1");
+    const size = () =>
+      heading.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    expect(await size()).toBeCloseTo(cover, 1);
+    const pattern = () =>
+      p.locator("main").evaluate((e) => {
+        const s = getComputedStyle(e, "::before");
+        return [s.backgroundImage, s.backgroundSize, s.pointerEvents];
+      });
+    const [art, scale, hit] = await pattern();
+    expect(art).toContain("balloon-pattern.svg#still");
+    expect(scale).toContain(tile + "px");
+    expect(hit).toBe("none");
+    await p.emulateMedia({ reducedMotion: "no-preference" });
+    expect((await pattern())[0]).not.toContain("#still");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.locator(".intro button").click();
+    await expect(p.locator(".sheet")).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
+    expect(await size()).toBeCloseTo(question, 1);
+    await p.screenshot({
+      path: "test-results/step-" + width + ".png",
+      fullPage: true,
+    });
+  }
+});
 test("the widget cover precedes step one and Back preserves the answers", async ({
   page: p,
 }) => {
