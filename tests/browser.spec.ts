@@ -151,6 +151,15 @@ test("Squarespace code block grows and shrinks", async ({
       )
       .toBeLessThan(2);
   await fit();
+  const frameTop = async (selector: string) =>
+    (await frame.locator(selector).boundingBox())!.y -
+    (await p.locator("iframe").boundingBox())!.y;
+  expect(await frameTop(".brand")).toBeGreaterThanOrEqual(24);
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await fit();
+  expect(await frameTop(".consultation")).toBeGreaterThanOrEqual(32);
+  await p.setViewportSize({ width: 390, height: 740 });
+  await fit();
   await frame.locator("#industry").fill("Health");
   await frame.locator("#country").fill("UK");
   await fit();
@@ -177,6 +186,36 @@ test("Squarespace code block grows and shrinks", async ({
   await frame.locator("footer button[type=submit]").click();
   await expect(frame.locator(".on")).toContainText("Marketing");
   await fit();
+});
+test("the widget keeps space above the first and subsequent steps at every width", async ({
+  page: p,
+}) => {
+  for (const width of [1366, 1024, 768, 390, 320]) {
+    await p.setViewportSize({ width, height: 760 });
+    await p.goto("/embed");
+    await p.locator(".fields.stage").waitFor();
+    const mobile = width <= 740;
+    const top = async (locator: string) =>
+      (await p.locator(locator).boundingBox())!.y;
+    const gap = () => top(mobile ? ".brand" : ".consultation");
+    const start = await gap();
+    expect(start).toBeGreaterThanOrEqual(mobile ? 24 : 32);
+    expect(start).toBeLessThanOrEqual(64);
+    if (mobile) {
+      expect(await top("#country")).toBeGreaterThan(await top("#industry"));
+      expect((await top("h1")) - (await top(".sheet"))).toBeGreaterThanOrEqual(
+        24,
+      );
+    } else {
+      expect(await top("#industry")).toBe(await top("#country"));
+    }
+    await expect(p.locator("footer [type=submit]")).toBeInViewport({
+      ratio: 1,
+    });
+    await fill(p);
+    await p.locator(".fields.goals").waitFor();
+    await expect.poll(gap).toBe(start);
+  }
 });
 test("the widget uses the site’s Lato 700 headings at desktop and mobile widths", async ({
   page: p,
