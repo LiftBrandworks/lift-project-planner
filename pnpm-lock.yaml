@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/lato':
+        specifier: ^5.3.1
+        version: 5.3.1
       next:
         specifier: 16.2.9
         version: 16.2.9(@babel/core@7.29.7)(@playwright/test@1.66.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -318,6 +321,9 @@ packages:
   '@eslint/plugin-kit@0.7.2':
     resolution: {integrity: sha512-+CNAzxglkrpNf/kKywqQfk74QjtceuOE7Qm+AF8miRvPF/wmmK5+OJOgVh3AVTT3RP2mH3+FOaxlE5v72owk0A==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@fontsource/lato@5.3.1':
+    resolution: {integrity: sha512-3fCexcl0jgsXaKforqhq4OW8R+Fumi0hJMwQGFfbr6yOBWpKhv8HF5DeLnNMB2LKGbTnh8Mv2jvXIXSsEeZHGg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2162,6 +2168,8 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@fontsource/lato@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

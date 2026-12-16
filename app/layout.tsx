@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { EmbedResizeBridge } from "@/components/EmbedResizeBridge";
+import "@fontsource/lato/latin-700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

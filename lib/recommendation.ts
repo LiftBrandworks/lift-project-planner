@@ -799,7 +799,7 @@ export function conversation(
     }
   }
   return (
-    "mailto:info@liftbrandworks.com?subject=" +
+    "mailto:rob@robertallenfocus.com?subject=" +
     encodeURIComponent(
       "Growth plan " + id.slice(0, 8) + " — conversation with Rob",
     ) +

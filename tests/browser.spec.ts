@@ -178,6 +178,38 @@ test("Squarespace code block grows and shrinks", async ({
   await expect(frame.locator(".on")).toContainText("Marketing");
   await fit();
 });
+test("the widget uses the site’s Lato 700 headings at desktop and mobile widths", async ({
+  page: p,
+}) => {
+  for (const [width, route] of [
+    [1366, "/"],
+    [375, "/embed"],
+  ] as const) {
+    await p.setViewportSize({ width, height: 800 });
+    await p.goto(route);
+    await expect(p.locator(".planner-shell h1")).toBeVisible();
+    const faces = await p.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].some(
+        (font) =>
+          font.family.replace(/["']/g, "") === "Lato" &&
+          font.weight === "700" &&
+          font.status === "loaded",
+      );
+    });
+    expect(faces).toBe(true);
+    for (const h of await p.locator(".planner-shell :is(h1,h2)").all()) {
+      await expect(h).toHaveCSS("font-family", /^Lato,/);
+      await expect(h).toHaveCSS("font-weight", "700");
+    }
+    await expect(p.locator(".brand")).toHaveCSS("font-weight", "800");
+    expect(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+});
 test("intro and goals", async ({ page: p }) => {
   await p.setViewportSize({ width: 1366, height: 850 });
   await p.goto("/");
@@ -390,6 +422,28 @@ test("Launch and monthly marketing stay separate through preview, results and bo
   expect(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
+});
+test("the results and customer email open the same addressed draft", async ({
+  page: p,
+}) => {
+  await run(p, "package=launch");
+  await next(p);
+  await p.getByText("Preview customer email", { exact: true }).click();
+  const name = /Arrange a conversation with Rob/;
+  const href = await p.getByRole("link", { name }).getAttribute("href");
+  expect(href).toBeTruthy();
+  const url = new URL(href!);
+  expect(url.protocol).toBe("mailto:");
+  expect(url.pathname).toBe("rob@robertallenfocus.com");
+  const reference = await p.locator(".reference").innerText();
+  expect(url.searchParams.get("body")).toContain(
+    reference.split("·")[1].trim(),
+  );
+  await expect(
+    p
+      .frameLocator('iframe[title="Customer email"]')
+      .getByRole("link", { name }),
+  ).toHaveAttribute("href", href!);
 });
 test("two isolated sessions acknowledge the same lead, recover a failed claim and report only once", async ({
   browser,

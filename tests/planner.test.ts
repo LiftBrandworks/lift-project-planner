@@ -357,7 +357,12 @@ test("conflicts, changes to package and scope, low-budget phasing", () => {
 });
 test("approval flags, personalised emails and configurable booking fallback", async () => {
   const { conversation } = await import("../lib/recommendation");
-  assert.match(conversation("plan", "http://test.invalid"), /^mailto:info@/);
+  for (const url of ["", "http://test.invalid", "bad booking link"]) {
+    const draft = new URL(conversation("plan", url));
+    assert.equal(draft.protocol, "mailto:");
+    assert.equal(draft.pathname, "rob@robertallenfocus.com");
+    assert.ok(draft.searchParams.get("body")?.includes("Reference: plan"));
+  }
   assert.equal(
     conversation("plan", "https://example.invalid/book"),
     "https://example.invalid/book",
@@ -383,6 +388,24 @@ test("approval flags, personalised emails and configurable booking fallback", as
     ])
       assert.ok(text.includes(item));
     assert.doesNotMatch(text, /\$3,000/);
+  }
+});
+test("both customer email formats use Rob’s approved conversation address and preserve the plan reference", () => {
+  const d = data(journey("package=launch"));
+  const { customer, admin } = messages(
+    d,
+    getRecommendation(d.answers),
+    "inbox@example.invalid",
+  );
+  assert.equal(admin.to, "inbox@example.invalid");
+  assert.equal(customer.to, d.answers.email);
+  assert.equal(customer.replyTo, admin.to);
+  for (const body of [customer.html, customer.text]) {
+    const link = body.match(/mailto:[^"\s<]+/)?.[0];
+    assert.ok(link);
+    const url = new URL(link.replaceAll("&amp;", "&"));
+    assert.equal(url.pathname, "rob@robertallenfocus.com");
+    assert.ok(url.searchParams.get("body")?.includes(d.id));
   }
 });
 test("six progress stages, optional discovery and a plan before contact capture", () => {

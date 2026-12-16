@@ -6,7 +6,7 @@ Next.js / React / TypeScript. The root route opens the introduction. The existin
 
 Use Node 24 and pnpm. Run pnpm install --frozen-lockfile and pnpm dev with PLANNER_SANDBOX=1 for local review. Run pnpm test for the flow, API, recommendations and mocked transports. Run pnpm build before pnpm test:browser (requires Google Chrome). The browser tests start a local sandbox on port 3198.
 
-Vercel preview deployments always simulate both emails. The result page exposes both previews for the submitted answers and suppresses analytics. Use fictitious details. Set NEXT_PUBLIC_BOOKING_URL to an approved HTTPS scheduling link before building to enable direct booking. Otherwise the CTA opens a draft to info@liftbrandworks.com with the enquiry reference.
+Vercel preview deployments always simulate both emails. The result page exposes both previews for the submitted answers and suppresses analytics. Use fictitious details. Set NEXT_PUBLIC_BOOKING_URL to an approved HTTPS scheduling link before building to enable direct booking. Otherwise the CTA opens a draft to rob@robertallenfocus.com with the enquiry reference.
 
 ## Configuration
 
