@@ -151,7 +151,7 @@ export const plannerConfig = {
   landing: {
     heading: "Build your free growth plan",
     subheading:
-      "Tell us a little about your business, what you want to achieve and where you need support. We'll build a personalised growth plan with our recommendations and an estimated investment.",
+      "Tell us a little about your business, what you want to achieve and where you need support. We'll build a personalised growth plan with our recommendations and any available starting prices.",
     buttonLabel: "Let's get started",
   },
   categories,
@@ -179,3 +179,40 @@ export const partnerBenefit =
   "On eligible Squarespace projects, our Circle Platinum partnership gives you 25% off your subscription and enhanced support.";
 export const launchBenefit =
   "New website builds include one month of complimentary post-launch support.";
+
+// Only approved rates can appear in a customer plan. Proposed amounts stay
+// in pricing for commercial review, independently of which bands we collect.
+export const approved: Record<
+  "GBP" | "USD",
+  Partial<Record<Package | Partner, boolean>>
+> = {
+  GBP: { launch: true, growth: true },
+  USD: {},
+};
+export function publishedRate(currency: "GBP" | "USD", key: Package | Partner) {
+  return approved[currency][key] ? pricing[currency].rates[key] : undefined;
+}
+export const covered: Record<Package, string[]> = {
+  launch: ["identity", "new-website", "copywriting", "handover"],
+  growth: [
+    "identity",
+    "refresh",
+    "new-website",
+    "redesign",
+    "copywriting",
+    "strategy",
+    "audit",
+  ],
+  stratospheric: [
+    "brand-strategy",
+    "new-website",
+    "redesign",
+    "strategy",
+    "agents",
+    "automation",
+    "integrations",
+    "seo",
+    "google-ads",
+    "social-ads",
+  ],
+};

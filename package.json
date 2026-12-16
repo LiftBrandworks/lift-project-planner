@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/planner.test.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:redis": "tsx --test tests/redis.test.ts"
   },
   "dependencies": {
     "next": "16.2.9",

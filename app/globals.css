@@ -614,3 +614,162 @@ pre {
     width: 100%;
   }
 }
+
+.fields.stage,
+.fields.timing,
+.fields.branding,
+.fields.marketing,
+.fields.ai {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.fields fieldset,
+.fields .textarea,
+.fields.timing .field:last-child {
+  grid-column: 1/-1;
+}
+.choices.stage {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fields .field:has(#primary) {
+  grid-column: 1/-1;
+}
+.fields.approach fieldset + fieldset {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.sheet {
+  min-height: 0;
+}
+.preview p,
+.preview h2 {
+  margin-top: 16px;
+}
+.preview h2 {
+  font-size: 22px;
+}
+.reference {
+  font-size: 14px;
+  color: #505050;
+}
+.summary {
+  padding: 0;
+}
+.summary summary {
+  font-weight: 600;
+  padding: 14px 2px;
+  line-height: 1.35;
+}
+.summary[open] {
+  padding-bottom: 16px;
+}
+.summary[open] summary {
+  color: #735312;
+}
+.summary button {
+  margin-left: 10px;
+}
+@media (max-width: 740px) {
+  .fields.stage,
+  .fields.timing,
+  .fields.branding,
+  .fields.marketing,
+  .fields.ai,
+  .choices.stage {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .sheet {
+    padding: 20px 16px 0;
+    gap: 16px;
+  }
+  .fields {
+    margin-top: 16px;
+  }
+  aside,
+  .framed aside,
+  .planner-embedded aside {
+    gap: 10px;
+    padding: 12px 16px;
+  }
+  .progress h2 {
+    font-size: 11px;
+  }
+  footer {
+    background: white;
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+    margin: 0 -16px;
+    gap: 8px;
+  }
+  footer .primary-button {
+    padding: 12px;
+    min-height: 48px;
+  }
+  .sheet h1 {
+    font-size: 25px;
+  }
+  .result .columns {
+    min-width: 0;
+  }
+  .result h1 {
+    font-size: 26px;
+  }
+  .result {
+    padding: 20px 16px;
+  }
+  .card {
+    min-height: 46px;
+  }
+}
+.result .columns {
+  align-items: start;
+}
+.result summary {
+  font-weight: bold;
+}
+.reference {
+  font-size: 13px;
+}
+@media (max-width: 740px) {
+  .intro,
+  .consultation,
+  .result {
+    margin: 0 auto;
+  }
+  .planner-shell:has(.consultation) {
+    background: white;
+  }
+  aside {
+    background: var(--ink);
+  }
+  .sheet :is(.card, input, select, textarea, summary) {
+    scroll-margin-bottom: 96px;
+  }
+}
+@media (max-width: 740px) {
+  .framed footer {
+    bottom: var(--frame-offset, 0px);
+  }
+}
+
+.frame-end {
+  display: none;
+}
+@media (max-width: 740px) {
+  .framed .sheet {
+    position: relative;
+  }
+  .framed .frame-end {
+    display: block;
+    pointer-events: none;
+    position: absolute;
+    height: 120px;
+    width: 1px;
+    bottom: 0;
+    left: 0;
+  }
+}

@@ -36,14 +36,41 @@ export const sections = [
   "Your business",
   "Your goals",
   "Your services",
-  categories.branding,
-  categories.marketing,
-  "LIFT CORP · " + categories.ai,
   "Working together",
-  "Investment & timescale",
+  "Your plan",
   "Your details",
-  "Review",
 ];
+export const ongoing = [
+  "website-support",
+  "management",
+  "ai-support",
+  "social",
+  "teams",
+];
+export const development = [
+  "new-website",
+  "redesign",
+  "ecommerce",
+  "landing-page",
+  "apps",
+  "integrations",
+  "agents",
+  "automation",
+  "chatbots",
+  "quotes",
+  "workspaces",
+  "leads",
+  "identity",
+  "refresh",
+  "brand-strategy",
+  "copywriting",
+  "handover",
+  "training",
+  "audit",
+  "subscriptions",
+];
+export const wantsPackage = (a: Answers) =>
+  any([value(a, "approach")], "package", "package-support");
 export function suggest(a: Answers) {
   const g = list(a, "goals"),
     cats: Category[] = [];
@@ -75,7 +102,7 @@ export function preset(params: URLSearchParams) {
   }
   const support = params.get("support");
   if (support === "care" || support === "marketing" || support === "full") {
-    a.approach = "monthly";
+    a.approach = a.package ? "package-support" : "monthly";
     if (support !== "marketing") ids.push("website-support");
     if (support !== "care") ids.push("management");
     if (support === "full") ids.push("ai-support");
@@ -134,22 +161,18 @@ export function budget(a: Answers, key: "initial" | "monthly"): Field {
 }
 export function terms(a: Answers) {
   const s = picks(a),
-    recurring = [
-      "website-support",
-      "management",
-      "ai-support",
-      "social",
-      "teams",
-    ];
-  const automatic = a.approach === "recommend";
-  const onlySupport = s.length > 0 && s.every((x) => recurring.includes(x));
-  return {
-    initial: a.approach !== "monthly" && !(automatic && onlySupport),
-    monthly:
-      any([String(a.approach)], "monthly", "both") ||
-      (automatic &&
-        (any(s, ...recurring) || list(a, "goals").includes("support"))),
-  };
+    recurring = any(s, ...ongoing);
+  const monthly =
+    any([value(a, "approach")], "monthly", "both", "package-support") ||
+    (a.approach === "recommend" &&
+      (recurring || list(a, "goals").includes("support")));
+  const initial =
+    any(s, ...development) ||
+    !monthly ||
+    a.approach === "both" ||
+    wantsPackage(a) ||
+    (a.approach === "recommend" && s.some((x) => !ongoing.includes(x)));
+  return { initial, monthly };
 }
 export function flow(a: Answers) {
   const pages: Page[] = [];
@@ -160,7 +183,7 @@ export function flow(a: Answers) {
     fields: Field[],
     note?: string,
   ) => pages.push({ section, id, title, fields, note });
-  add(1, "stage", "Where are you in your business journey?", [
+  add(1, "stage", "Tell us about your business", [
     choice("stage", "Business stage", {
       new: "Starting a new business",
       grow: "Established and looking to grow",
@@ -168,8 +191,6 @@ export function flow(a: Answers) {
       scale: "Scaling an existing business",
       explore: "Exploring my options",
     }),
-  ]);
-  add(1, "business", "Tell us about your business", [
     field("industry", "Industry", "text", false, "For example, architecture"),
     field(
       "country",
@@ -182,6 +203,20 @@ export function flow(a: Answers) {
   ]);
   add(2, "goals", "What would you like to achieve?", [
     choice("goals", "Objectives", goals, "multi"),
+    ...(list(a, "goals").length > 1
+      ? [
+          choice(
+            "primary",
+            "Which is your main objective?",
+            Object.fromEntries(
+              Object.entries(goals).filter(([k]) =>
+                list(a, "goals").includes(k),
+              ),
+            ),
+            "select",
+          ),
+        ]
+      : []),
   ]);
   add(
     3,
@@ -196,7 +231,7 @@ export function flow(a: Answers) {
       build ||
       any(s, "copywriting", "website-review", "website-support", "handover");
   for (const k of selected(a)) {
-    const step = 4 + order.indexOf(k);
+    const step = 3;
     add(
       step,
       k,
@@ -252,8 +287,7 @@ export function flow(a: Answers) {
             "select",
           ),
         );
-      if (basics.length)
-        add(step, "assets", "What do you have in place?", basics);
+
       if (web) {
         const site = [
           choice(
@@ -323,22 +357,18 @@ export function flow(a: Answers) {
               "For example, connect a booking calendar to my customer list",
             ),
           );
-        add(
-          step,
-          "site",
-          "What does your website need?",
-          site,
-          [
-            build && launchBenefit,
-            a.platform === "Squarespace" && partnerBenefit,
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
+        basics.push(...site);
+        pages[pages.length - 1].note = [
+          build && launchBenefit,
+          a.platform === "Squarespace" && partnerBenefit,
+        ]
+          .filter(Boolean)
+          .join(" ");
       }
+      pages[pages.length - 1].fields.push(...basics);
     }
     if (k === "marketing") {
-      add(step, "market", "Who are you trying to reach?", [
+      pages[pages.length - 1].fields.push(
         field("audience", "Your ideal customers"),
         field("markets", "Towns, regions or countries you serve"),
         field(
@@ -366,10 +396,10 @@ export function flow(a: Answers) {
               ),
             ]
           : []),
-      ]);
+      );
     }
     if (k === "ai") {
-      add(step, "tools", "How does your team work today?", [
+      pages[pages.length - 1].fields.push(
         choice(
           "team",
           "Team size",
@@ -397,55 +427,62 @@ export function flow(a: Answers) {
           true,
           "For example, following up new enquiries",
         ),
-      ]);
+      );
     }
+    for (const field of pages[pages.length - 1].fields.slice(1))
+      field.optional = true;
   }
-  add(7, "approach", "How would you like to work with us?", [
+  add(4, "approach", "How would you like to work with us?", [
     choice("approach", "Working arrangement", {
       project: "A one-off project",
       package: "A complete business package",
+      "package-support": "A package with ongoing support",
       monthly: "Ongoing monthly support",
       both: "A project followed by ongoing support",
       recommend: "Recommend the best approach",
     }),
   ]);
-  if (a.approach === "package")
-    add(
-      7,
-      "package",
-      "Have a package in mind?",
-      [
-        choice("package", "Preferred package", {
-          launch: "Launch",
-          growth: "Growth",
-          stratospheric: "Stratospheric",
-          auto: "Recommend a package",
-        }),
-      ],
-      "We’ll check the fit against your priorities and budget.",
+  if (wantsPackage(a))
+    pages[pages.length - 1].fields.push(
+      choice("package", "Preferred package", {
+        launch: "Launch",
+        growth: "Growth",
+        stratospheric: "Stratospheric",
+        auto: "Recommend a package",
+      }),
     );
   const t = terms(a);
-  if (t.initial)
-    add(8, "initial", "What’s your one-off budget?", [budget(a, "initial")]);
-  if (t.monthly)
-    add(
-      8,
-      "monthly",
-      "What could you invest each month?",
-      [budget(a, "monthly")],
-      "Exclude advertising spend, hosting and software subscriptions.",
-    );
-  add(8, "timing", "When would you like to start?", [
-    choice("time", "Timescale", {
-      asap: "As soon as possible",
-      month: "Within one month",
-      three: "Within three months",
-      six: "Within six months",
-      exploring: "Just exploring",
-    }),
-    field("notes", "Anything else we should know?", "textarea", true),
-  ]);
-  add(9, "details", "Where should we send your plan?", [
+  const budgets: Field[] = [];
+  if (t.initial) budgets.push(budget(a, "initial"));
+  if (t.monthly) budgets.push(budget(a, "monthly"));
+  add(
+    4,
+    "timing",
+    "What budget and timing suit you?",
+    [
+      ...budgets.map((f) =>
+        f.options ? { ...f, kind: "select" as const } : f,
+      ),
+      choice(
+        "time",
+        "Timescale",
+        {
+          asap: "As soon as possible",
+          month: "Within one month",
+          three: "Within three months",
+          six: "Within six months",
+          exploring: "Just exploring",
+        },
+        "select",
+      ),
+      field("notes", "Anything else we should know?", "textarea", true),
+    ],
+    (a.approach === "monthly" && t.initial
+      ? "We’ll scope the initial work separately from maintenance. "
+      : "") + "Exclude advertising spend, hosting and software subscriptions.",
+  );
+  add(5, "preview", "Our recommendation", []);
+  add(6, "details", "Where should we send your plan?", [
     field("name", "Full name", "text", false, "", "name"),
     field("businessName", "Business name", "text", false, "", "organization"),
     field("email", "Email address", "email", false, "", "email"),

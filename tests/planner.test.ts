@@ -5,9 +5,26 @@ import nodemailer from "nodemailer";
 import { order, packages, services } from "../config/client-config";
 import { clean, flow, preset, selected, suggest, valid } from "../lib/flow";
 import { getRecommendation } from "../lib/recommendation";
-import { messages, sendPlan } from "../lib/mail";
+import { messages, sendPlan as transport } from "../lib/mail";
 import { POST } from "../app/api/submit/route";
 import type { Answers, Submission } from "../types/planner";
+// In-process substitute for transport unit tests. The Redis suite tests independent workers.
+const receipts = new Map<string, Promise<boolean>>();
+async function sendPlan(
+  data: Submission,
+  p: ReturnType<typeof getRecommendation>,
+  inbox: string,
+  send?: Parameters<typeof transport>[3],
+) {
+  return transport(data, p, inbox, send, undefined, {
+    once: async (k, run) => {
+      if (!receipts.has(k)) receipts.set(k, run());
+      const ok = await receipts.get(k)!;
+      if (!ok) receipts.delete(k);
+      return ok;
+    },
+  });
+}
 process.env.PLANNER_SANDBOX = "1";
 delete process.env.VERCEL;
 delete process.env.KV_REST_API_URL;
@@ -91,7 +108,7 @@ for (let i = 1; i <= 7; i++)
   });
 for (const pkg of Object.keys(packages))
   test("package " + pkg, () => {
-    const a = journey("package=" + pkg);
+    const a = journey("package=" + pkg, { initialGBP: "3" });
     const p = getRecommendation(a);
     assert.equal(p.pkg, pkg);
     assert.equal(
@@ -100,14 +117,15 @@ for (const pkg of Object.keys(packages))
         ? "From £1,500"
         : pkg === "growth"
           ? "From £3,000"
-          : "Bespoke GBP estimate after review",
+          : "Bespoke GBP quote after scoping",
     );
     assert.equal(Object.keys(p.costs).length, 3);
     assert.equal(
       getRecommendation({ ...a, approach: "project" }).pkg,
       undefined,
     );
-    if (pkg !== "stratospheric") assert.ok(p.phase);
+    if (pkg !== "stratospheric")
+      assert.ok(getRecommendation({ ...a, initialGBP: "0" }).phase);
   });
 test("country, recurring fees, direct support, hidden answers and phasing", () => {
   for (const [id, n] of [
@@ -118,7 +136,9 @@ test("country, recurring fees, direct support, hidden answers and phasing", () =
     const a = journey("support=" + id);
     assert.ok(!a.initialGBP && a.monthlyGBP);
     const p = getRecommendation(a);
-    assert.ok(p.costs["Optional monthly support"].includes(n));
+    assert.ok(p.costs["Monthly support"].includes("Bespoke"));
+    assert.ok(!p.costs["Monthly support"].includes(n));
+    assert.ok(p.approvals.includes("Monthly rate"));
     assert.equal(p.support, id);
   }
   const us = journey("package=growth", {
@@ -130,7 +150,12 @@ test("country, recurring fees, direct support, hidden answers and phasing", () =
       getRecommendation(us).costs["Initial project"].includes("Bespoke USD"),
   );
   const a = journey("package=growth");
-  const changed = clean({ ...a, categories: ["ai"], approach: "monthly" });
+  const changed = clean({
+    ...a,
+    categories: ["ai"],
+    ai: ["ai-support"],
+    approach: "monthly",
+  });
   assert.ok(
     !changed.branding &&
       !changed.spend &&
@@ -201,4 +226,222 @@ test("mocked Resend and SMTP", async (t) => {
       .visitorEmailSent,
   );
   assert.equal(smtp.mock.callCount(), 2);
+});
+
+test("service priority follows the main objective, regardless of click order", () => {
+  const a = journey("service=refresh,identity,new-website,seo,conversion", {
+    goals: ["brand", "visibility"],
+    primary: "visibility",
+    time: "six",
+    initialGBP: "2",
+  });
+  const p = getRecommendation(a);
+  assert.equal(p.priorities[0], services.marketing.seo);
+  assert.deepEqual(
+    getRecommendation({
+      ...a,
+      branding: [...a.branding].reverse(),
+      marketing: ["conversion", "seo"],
+    }),
+    p,
+  );
+  assert.notEqual(
+    getRecommendation({ ...a, primary: "brand" }).priorities[0],
+    p.priorities[0],
+  );
+  assert.equal(p.objective, "Improve my online visibility");
+});
+test("different industries, audiences and manual workflows inform the advice", () => {
+  const a = journey("service=seo,local-seo,automation,quotes", {
+    industry: "Dental clinic",
+    audience: "Local families",
+    markets: "Bristol",
+    goals: ["visibility"],
+    software: "Excel",
+    tasks: "Manual invoices",
+    time: "six",
+  });
+  const p = getRecommendation(a);
+  assert.equal(p.priorities[0], services.marketing["local-seo"]);
+  assert.match(p.context, /Dental clinic/);
+  assert.match(p.tips.join(" "), /Local families in Bristol/);
+  assert.match(p.tips.join(" "), /Excel/);
+  assert.equal(
+    getRecommendation({ ...a, goals: ["automate"] }).priorities[0],
+    services.ai.automation,
+  );
+  assert.equal(
+    getRecommendation({
+      ...a,
+      goals: ["automate"],
+      tasks: "Producing quotes",
+      software: "",
+    }).priorities[0],
+    services.ai.quotes,
+  );
+});
+test("established stage is insufficient for Growth", () => {
+  for (const stage of ["grow", "scale", "new"])
+    assert.equal(
+      getRecommendation(
+        journey("service=new-website,identity", { stage, goals: ["sales"] }),
+      ).pkg,
+      "launch",
+    );
+});
+test("a simple automation and three categories cannot imply an integrated partnership", () => {
+  const a = journey("service=identity,new-website,strategy,automation", {
+    approach: "both",
+  });
+  const p = getRecommendation(a);
+  assert.equal(p.pkg, "growth");
+  assert.notEqual(p.support, "full");
+  assert.ok(p.notes.some((x) => x.includes("one repeatable task")));
+  assert.equal(
+    getRecommendation({ ...a, ai: ["automation", "integrations"] }).pkg,
+    "stratospheric",
+  );
+  assert.equal(getRecommendation(journey("support=full")).support, "full");
+});
+test("package and monthly support have distinct scopes and budgets", () => {
+  const a = journey("package=launch&support=care");
+  assert.equal(a.approach, "package-support");
+  assert.ok(a.initialGBP && a.monthlyGBP);
+  const p = getRecommendation(a);
+  assert.equal(p.pkg, "launch");
+  assert.equal(p.support, "care");
+  assert.deepEqual(p.scope, ["Ongoing website support"]);
+  assert.match(p.costs["Monthly support"], /included month/);
+  assert.doesNotMatch(p.costs["Monthly support"], /£/);
+});
+test("monthly build and monthly maintenance require different budgets", () => {
+  const a = journey("service=new-website", { approach: "monthly" });
+  const p = getRecommendation(a);
+  assert.ok(a.initialGBP && a.monthlyGBP);
+  assert.match(p.constraints.join(" "), /development/);
+  assert.match(p.costs["Initial project"], /Bespoke/);
+  assert.equal(p.support, "care");
+  assert.ok(!journey("support=care").initialGBP);
+});
+test("conflicts, changes to package and scope, low-budget phasing", () => {
+  const a = journey("package=launch&service=redesign,strategy,agents", {
+    initialGBP: "0",
+    time: "month",
+  });
+  const p = getRecommendation(a);
+  assert.equal(p.pkg, "growth");
+  assert.match(p.phase, /Start with one piece/);
+  assert.match(
+    p.constraints.join(" "),
+    /Launch.*new site and a redesign.*outside your project budget/,
+  );
+  assert.ok(p.scope.includes("Custom AI agents"));
+  const changed = getRecommendation({ ...a, package: "stratospheric" });
+  assert.match(changed.constraints.join(" "), /Stratospheric/);
+  const reduced = getRecommendation(clean({ ...a, categories: ["ai"] }));
+  assert.equal(reduced.pkg, undefined);
+  assert.ok(reduced.constraints.length);
+  assert.ok(!reduced.includes.length);
+  assert.doesNotMatch(JSON.stringify(reduced.costs), /£/);
+});
+test("approval flags, personalised emails and configurable booking fallback", async () => {
+  const { conversation } = await import("../lib/recommendation");
+  assert.match(conversation("plan", "http://test.invalid"), /^mailto:info@/);
+  assert.equal(
+    conversation("plan", "https://example.invalid/book"),
+    "https://example.invalid/book",
+  );
+  const a = journey("service=apps", {
+    country: "USA",
+    initialUSD: "3000",
+    goals: ["ai"],
+  });
+  const p = getRecommendation(a),
+    d = data(a),
+    mail = messages(d, p, "rob@example.invalid");
+  assert.match(mail.admin.text, /COMMERCIAL APPROVAL REQUIRED/);
+  assert.match(mail.admin.text, /USD pricing/);
+  for (const text of [mail.customer.html, mail.customer.text]) {
+    for (const item of [
+      d.id,
+      p.objective,
+      ...p.names,
+      ...p.priorities,
+      ...p.tips,
+      p.costs["Initial project"],
+    ])
+      assert.ok(text.includes(item));
+    assert.doesNotMatch(text, /\$3,000/);
+  }
+});
+test("six progress stages, optional discovery and a plan before contact capture", () => {
+  const a = journey("package=stratospheric");
+  const pages = flow(a);
+  assert.deepEqual(
+    [...new Set(pages.map((x) => x.section))],
+    [1, 2, 3, 4, 5, 6],
+  );
+  assert.deepEqual(
+    pages.slice(-2).map((x) => x.id),
+    ["preview", "details"],
+  );
+  for (const k of order)
+    assert.ok(
+      pages
+        .find((x) => x.id === k)!
+        .fields.slice(1)
+        .every((f) => f.optional),
+    );
+  assert.ok(pages.length <= 11);
+});
+test("production fails closed without shared rate limits", async () => {
+  delete process.env.PLANNER_SANDBOX;
+  try {
+    assert.equal((await post(journey("service=seo"))).status, 503);
+  } finally {
+    process.env.PLANNER_SANDBOX = "1";
+  }
+});
+test("an unaffordable package is a comparison, never the price of phase one", () => {
+  const p = getRecommendation(journey("package=growth", { initialGBP: "0" }));
+  assert.match(p.title, /phased start/);
+  assert.match(
+    p.costs["Initial project"],
+    /First phase to be quoted separately/,
+  );
+  assert.match(p.constraints.join(" "), /outside your project budget/);
+  assert.equal(p.costs["Initial project"].match(/£3,000/g)?.length, 1);
+});
+test("monthly pricing can be enabled separately after approval", async () => {
+  const { approved } = await import("../config/client-config");
+  try {
+    approved.GBP.care = true;
+    const p = getRecommendation(journey("support=care"));
+    assert.ok(p.costs["Monthly support"].includes("£150"));
+    assert.ok(!p.approvals.includes("Monthly rate"));
+    assert.ok(
+      !getRecommendation(journey("support=full")).costs[
+        "Monthly support"
+      ].includes("£"),
+    );
+  } finally {
+    delete approved.GBP.care;
+  }
+});
+test("limited recurring budget phases work even with no approved monthly tariff", () => {
+  const p = getRecommendation(
+    journey("support=full", { monthlyGBP: "0", time: "six" }),
+  );
+  assert.match(p.constraints.join(" "), /limited monthly budget/);
+  assert.match(p.title, /Focused monthly/);
+  assert.ok(p.phase);
+  assert.doesNotMatch(p.costs["Monthly support"], /£/);
+});
+test("an ongoing service with a one-off preference needs reconciliation", () => {
+  const a = journey("support=care", { approach: "project" });
+  assert.ok(a.initialGBP && !a.monthlyGBP);
+  assert.match(
+    getRecommendation(a).constraints.join(" "),
+    /one-off arrangement/,
+  );
 });

@@ -1,4 +1,5 @@
-import { createHmac, createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { sharedStore, type Store } from "./receipts";
 import nodemailer from "nodemailer";
 import { conversation, type Plan } from "./recommendation";
 import { display, flow, value } from "./flow";
@@ -26,17 +27,28 @@ export function messages(data: Submission, p: Plan, inbox: string) {
   );
   const costs = Object.entries(p.costs).map(([k, v]) => k + " — " + v);
   const lines = [
+    "Plan reference · " + id,
     p.business,
+    "Main objective · " + p.objective,
     p.objectives,
+    p.context,
+    "Selected services",
+    ...p.names,
     p.title,
     p.why,
+    "Recommended priorities",
+    ...p.priorities,
+    ...p.constraints,
     p.phase,
-    ...p.includes,
+    ...(p.includes.length ? ["Package includes", ...p.includes] : []),
+    ...(p.scope.length ? ["To scope separately", ...p.scope] : []),
     ...p.notes,
+    "Indicative investment",
     ...costs,
     p.disclaimer,
-    ...p.tips,
-  ];
+    "Implementation sequence",
+    ...p.tips.map((s, i) => i + 1 + ". " + s),
+  ].filter(Boolean);
   const admin: Message = {
     to: inbox,
     replyTo: email,
@@ -48,6 +60,9 @@ export function messages(data: Submission, p: Plan, inbox: string) {
       ...details,
       "RECOMMENDATION",
       ...lines,
+      ...(p.approvals.length
+        ? ["COMMERCIAL APPROVAL REQUIRED", ...p.approvals]
+        : []),
       "SOURCE",
       ...Object.entries(tracking).map(([k, v]) => k + " — " + v),
       "SUGGESTED FOLLOW-UP",
@@ -81,16 +96,31 @@ export function messages(data: Submission, p: Plan, inbox: string) {
           p.business +
           ".",
       ) +
+      paragraph("Plan reference · " + id) +
+      heading("Main objective") +
+      paragraph(p.objective) +
       paragraph(p.objectives) +
+      paragraph(p.context) +
+      heading("Selected services") +
+      paragraph(p.names.join(" · ")) +
       heading(p.title) +
       paragraph(p.why) +
+      heading("Recommended priorities") +
+      "<ol>" +
+      p.priorities.map((x) => "<li>" + escape(x) + "</li>").join("") +
+      "</ol>" +
+      p.constraints.map(paragraph).join("") +
       paragraph(p.phase) +
+      (p.includes.length ? heading("Package includes") : "") +
       paragraph(p.includes.join(" · ")) +
+      (p.scope.length
+        ? heading("To scope separately") + paragraph(p.scope.join(" · "))
+        : "") +
       p.notes.map(paragraph).join("") +
       heading("Indicative investment") +
       costs.map(paragraph).join("") +
       paragraph(p.disclaimer) +
-      heading("Three practical next steps") +
+      heading("Implementation sequence") +
       "<ol>" +
       p.tips.map((s) => "<li>" + escape(s) + "</li>").join("") +
       "</ol>" +
@@ -146,52 +176,6 @@ export async function deliver(message: Message, key: string) {
   return receipt.accepted.length > 0;
 }
 
-// A shared REST Redis store extends transport-level protection across SMTP workers.
-async function redis(...command: string[]) {
-  const url = process.env.KV_REST_API_URL,
-    token = process.env.KV_REST_API_TOKEN;
-  const r = await fetch(url!, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(command),
-    signal: AbortSignal.timeout(4000),
-  });
-  const body = await r.json();
-  if (!r.ok || body.error) throw new Error("Receipt store unavailable");
-  return body.result;
-}
-const pending = new Map<string, Promise<boolean>>(),
-  accepted = new Map<string, number>();
-async function once(key: string, message: Message, send: typeof deliver) {
-  const now = Date.now();
-  for (const [k, until] of accepted) if (now >= until) accepted.delete(k);
-  if (accepted.has(key)) return true;
-  if (pending.has(key)) return pending.get(key)!;
-  const work = (async () => {
-    const shared = !!(
-      process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
-    );
-    const lock = "planner:" + key;
-    if (shared && !(await redis("SET", lock, "sending", "NX", "EX", "90")))
-      return (await redis("GET", lock)) === "sent";
-    const ok = await send(message, key);
-    if (ok) accepted.set(key, Date.now() + 86400000);
-    if (shared) {
-      if (ok) await redis("SET", lock, "sent", "EX", "86400");
-      else await redis("DEL", lock);
-    }
-    return ok;
-  })();
-  pending.set(key, work);
-  try {
-    return await work;
-  } finally {
-    pending.delete(key);
-  }
-}
 // A returned receipt lets a partial retry skip the brief even on a cold worker.
 export function receipt(data: Submission) {
   const secret = process.env.RESEND_API_KEY || process.env.SMTP_PASS;
@@ -207,20 +191,25 @@ export async function sendPlan(
   inbox: string,
   send = deliver,
   proof?: string,
+  store: Pick<Store, "once"> = sharedStore(),
+  onAccepted?: () => void,
 ) {
   const { admin, customer } = messages(data, p, inbox);
-  const key = createHash("sha256")
-    .update(JSON.stringify([data.id, data.answers]))
-    .digest("hex");
+  const key = data.id;
   let emailSent = false,
     visitorEmailSent = false;
   try {
     emailSent =
       (!!proof && proof === receipt(data)) ||
-      (await once("brief-" + key, admin, send));
-    if (emailSent) visitorEmailSent = await once("plan-" + key, customer, send);
+      (await store.once("brief-" + key, () => send(admin, "brief-" + key)));
+    if (emailSent) {
+      onAccepted?.();
+      visitorEmailSent = await store.once("plan-" + key, () =>
+        send(customer, "plan-" + key),
+      );
+    }
   } catch {
-    /* Report only provider-confirmed deliveries. */
+    /* Report only accepted deliveries. A lost acknowledgement retains the lease. */
   }
   return { emailSent, visitorEmailSent };
 }
