@@ -33,6 +33,7 @@ export const services: Record<Category, Record<string, string>> = {
     management: "Ongoing marketing management",
   },
   ai: {
+    "lift-host": "LIFT Host",
     audit: "AI consultancy and opportunity audits",
     subscriptions: "AI software and subscription reviews",
     agents: "Custom AI agents",

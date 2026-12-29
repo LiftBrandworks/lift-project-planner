@@ -123,6 +123,17 @@ function Question({
                 )}
                 <span>
                   {text}
+                  {category && id === "ai" && (
+                    <small>
+                      Includes LIFT Host for pubs, restaurants and hotels
+                    </small>
+                  )}
+                  {id === "lift-host" && (
+                    <small>
+                      Managed AI sales and guest insights for pubs, restaurants
+                      and hotels. In development · Register your interest.
+                    </small>
+                  )}
                   {pkg && (
                     <small>
                       {rate
@@ -249,6 +260,7 @@ function Preview({ answers }: { answers: Answers }) {
           </details>
         )}
       </div>
+      {p.host && <p className="notice">{p.host}</p>}
       <h3 className="sequence-heading">Proposed sequence</h3>
       <ol className="sequence">
         {p.previewSteps.map(({ title, detail }, i) => (
@@ -338,6 +350,7 @@ function Results({
         <div>
           <h2>{p.title}</h2>
           <p>{p.why}</p>
+          {p.host && <p className="notice">{p.host}</p>}
           <h3>{p.prioritiesTitle}</h3>
           <ol>
             {p.priorities.map((x) => (
@@ -683,7 +696,7 @@ export function ProjectPlanner({
                       [
                         "Shape your identity and build a website that wins trust.",
                         "Reach the right people and turn interest into enquiries.",
-                        "Free up your team’s time with LIFT CORP.",
+                        "Explore LIFT CORP automation and LIFT Host for hospitality.",
                       ][i]
                     }
                   </p>

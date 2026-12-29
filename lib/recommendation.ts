@@ -329,7 +329,7 @@ function executiveSummary(a: Answers, primary: string, first: string) {
     );
   return lines.join(" ");
 }
-export function getRecommendation(a: Answers) {
+function standardPlan(a: Answers) {
   const ids = picks(a),
     has = (...keys: string[]) => any(ids, ...keys),
     g = list(a, "goals"),
@@ -830,7 +830,135 @@ export function getRecommendation(a: Answers) {
       constraints.join(" "),
   };
 }
-export type Plan = ReturnType<typeof getRecommendation>;
+export type Plan = ReturnType<typeof standardPlan> & { host: string };
+
+export function getRecommendation(a: Answers): Plan {
+  const ids = picks(a);
+  if (!ids.includes("lift-host")) return { ...standardPlan(a), host: "" };
+
+  const host =
+    "LIFT Host is in development. Rob will discuss your venue and costs with you. Live booking availability depends on a compatible integration.";
+  const setup = "LIFT Host set-up";
+  const management =
+    "Weekly training and improvements by Rob, with a monthly report on guest questions, booking patterns and unmet demand";
+  const purpose =
+    "LIFT Host is a managed AI sales and insights service for pubs, restaurants and hotels. It can answer guest questions, suggest alternatives and guide guests towards a booking or hand an enquiry to your team.";
+  const next =
+    "Rob Allen will get in touch to discuss your venue, booking process and how LIFT Host could help.";
+  const followUp =
+    "Discuss LIFT Host with the venue, check the booking system and confirm availability, set-up and ongoing costs before quoting.";
+  const quote =
+    "Set-up and ongoing management to be discussed separately with Rob.";
+  const booking = short(a, "hostBookings");
+  const venue = short(a, "hostVenue");
+  const discussion = booking
+    ? "We’ll review how you take bookings (" +
+      booking +
+      ") and when your team should take over."
+    : "We’ll review how guests book and when your team should take over.";
+
+  if (ids.length > 1) {
+    // Score and price the other work exactly as if Host had not been selected.
+    const ai = list(a, "ai").filter((id) => id !== "lift-host");
+    const base = standardPlan({
+      ...a,
+      ai,
+      categories: selected(a).filter((k) => k !== "ai" || ai.length),
+    });
+    return {
+      ...base,
+      host:
+        host +
+        " We’ll discuss LIFT Host separately from your other services." +
+        (ids.includes("chatbots")
+          ? " We’ll check for overlap before quoting for a separate chatbot."
+          : ""),
+      names: [...base.names, services.ai["lift-host"]],
+      notes: [...base.notes, purpose, discussion, management + "."],
+      priorities: [
+        ...base.priorities,
+        "Discuss LIFT Host for your venue with Rob",
+      ],
+      costs: { ...base.costs, "LIFT Host": quote },
+      approvals: [...base.approvals, "LIFT Host availability and fees"],
+      followUp: base.followUp + " " + followUp,
+      next: "Rob Allen will discuss your plan and your interest in LIFT Host with you.",
+      previewSteps: [
+        ...base.previewSteps,
+        { title: "LIFT Host · separate discussion", detail: discussion },
+      ],
+    };
+  }
+  const goalsSelected = list(a, "goals");
+  const primary = goalsSelected.includes(value(a, "primary"))
+    ? value(a, "primary")
+    : goalsSelected[0];
+  const objective =
+    primary === "unsure"
+      ? "Turn more guest enquiries into bookings"
+      : goals[primary as keyof typeof goals];
+  const steps = [
+    {
+      title: "Review one guest enquiry that didn’t lead to a booking",
+      detail:
+        "Rob will discuss the questions guests ask most often and where bookings are lost.",
+    },
+    { title: "Check the booking journey", detail: discussion },
+    {
+      title: "Agree what to measure",
+      detail:
+        "We’ll identify which guest questions, alternative booking requests and missed sales opportunities to track.",
+    },
+  ];
+  const initial =
+    "Rob will confirm the scope and cost of setting up LIFT Host.";
+  const monthly = "Ongoing management will be quoted separately.";
+  return {
+    title: "LIFT Host",
+    host,
+    pkg: undefined,
+    support: undefined,
+    firstName: value(a, "name").split(/\s+/)[0],
+    business: value(a, "businessName"),
+    objective,
+    objectives: goalsSelected
+      .filter((k) => k !== primary)
+      .map((k) => goals[k as keyof typeof goals])
+      .join(" · "),
+    names: [services.ai["lift-host"]],
+    summary:
+      "For " +
+      (value(a, "businessName") || "your venue") +
+      ", we’d explore how to turn more guest enquiries into bookings and spot demand you might be missing.",
+    why: purpose,
+    phase: steps[0].title,
+    prioritiesTitle: "What to discuss with Rob",
+    priorities: steps.map((s) => s.title),
+    tips: steps.map((s) => s.detail),
+    previewSteps: steps,
+    previewProject: initial,
+    previewMonthly: monthly,
+    constraints: wantsPackage(a)
+      ? ["LIFT Host is scoped separately from our business packages."]
+      : [],
+    previewConstraints: wantsPackage(a)
+      ? ["LIFT Host is scoped separately from our business packages."]
+      : [],
+    context: "Venue · " + (venue || value(a, "industry")),
+    scope: [setup + " using your menus, opening hours, policies and offers"],
+    management: [management],
+    includesTitle: "",
+    supportScope: "Ongoing management",
+    includes: [],
+    notes: [],
+    costs: { "Initial project": initial, "Ongoing management": monthly },
+    approvals: ["LIFT Host availability and fees"],
+    disclaimer:
+      "This registers your interest. No price or start date has been agreed.",
+    next,
+    followUp,
+  };
+}
 export function conversation(
   id: string,
   booking = process.env.NEXT_PUBLIC_BOOKING_URL,

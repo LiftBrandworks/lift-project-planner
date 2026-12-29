@@ -36,6 +36,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
     ...p.names,
     p.title,
     p.why,
+    p.host,
     p.prioritiesTitle,
     ...p.priorities,
     ...p.constraints,
@@ -100,6 +101,7 @@ export function messages(data: Submission, p: Plan, inbox: string) {
       paragraph(p.names.join(" · ")) +
       heading(p.title) +
       paragraph(p.why) +
+      paragraph(p.host) +
       heading(p.prioritiesTitle) +
       "<ol>" +
       p.priorities.map((x) => "<li>" + escape(x) + "</li>").join("") +

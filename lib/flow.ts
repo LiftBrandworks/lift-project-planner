@@ -178,14 +178,16 @@ export function budget(a: Answers, key: "initial" | "monthly"): Field {
   );
   return choice(id, label, Object.fromEntries(entries));
 }
+// LIFT Host is an expression of interest, independent of any package or retainer.
 export function terms(a: Answers) {
-  const s = picks(a),
+  const s = picks(a).filter((id) => id !== "lift-host"),
     recurring = any(s, ...ongoing);
   const monthly =
     any([value(a, "approach")], "monthly", "both", "package-support") ||
     (a.approach === "recommend" &&
       (recurring || list(a, "goals").includes("support")));
   const initial =
+    (!s.length && picks(a).includes("lift-host")) ||
     any(s, ...development) ||
     !monthly ||
     a.approach === "both" ||
@@ -418,6 +420,25 @@ export function flow(a: Answers) {
       );
     }
     if (k === "ai") {
+      if (s.includes("lift-host")) {
+        pages[pages.length - 1].fields.push(
+          field(
+            "hostVenue",
+            "Venue type",
+            "text",
+            true,
+            "For example, pub, restaurant or hotel",
+          ),
+          field(
+            "hostBookings",
+            "How do guests book with you?",
+            "text",
+            true,
+            "Booking system, phone or email",
+          ),
+        );
+        if (list(a, "ai").length === 1) continue;
+      }
       pages[pages.length - 1].fields.push(
         choice(
           "team",
@@ -496,9 +517,14 @@ export function flow(a: Answers) {
       ),
       field("notes", "Anything else we should know?", "textarea", true),
     ],
-    (a.approach === "monthly" && t.initial
-      ? "We’ll scope the initial work separately from maintenance. "
-      : "") + "Exclude advertising spend, hosting and software subscriptions.",
+    s.length === 1 && s.includes("lift-host")
+      ? "These are planning preferences only. Rob will discuss availability and costs with you."
+      : (a.approach === "monthly" && t.initial
+          ? "We’ll scope the initial work separately from maintenance. "
+          : "") +
+          (s.includes("lift-host")
+            ? "Exclude advertising spend, web hosting and software subscriptions."
+            : "Exclude advertising spend, hosting and software subscriptions."),
   );
   add(5, "preview", "Our recommendation", []);
   add(6, "details", "Where should we send your plan?", [
