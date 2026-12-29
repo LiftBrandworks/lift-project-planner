@@ -44,3 +44,9 @@ The pre-contact preview shows ranked work, a suggested sequence, selected budget
 - [ ] **Squarespace** — On an authorised staging page check the final iframe domain, frame policy, campaign parameters, mobile scrolling, resizing and both home and contact placements before publication.
 - [ ] **Conversion** — Verify consent and one generate_lead event with the canonical event_id in the parent for embeds or directly for standalone. Check two sessions and a visitor retry. Reconcile accepted enquiries against the analytics destination.
 - [ ] **Commercial** — Confirm monthly scope and rates, individual fees, bespoke packages, USD bands and tariffs, Squarespace eligibility and the booking destination before enabling any new rates or links.
+
+## Squarespace conversion script
+
+The site header requests `https://lift-project-planner.vercel.app/planner-tracking.js` site-wide. Keep `public/planner-tracking.js` in the deployed Git tree. The existing Squarespace header handles consent defaults and updates. The bridge uses its Google tag only on the production home and contact routes with both performance and marketing accepted. It never sets consent or creates another page view.
+
+On Contact, the current `lift-project-planner` iframe posts `project-planner:submitted` with its canonical `id` after the server grants the accepted lead claim. The embed already pushes `generate_lead`. The bridge separately reports the existing Google Ads “Planner enquiry accepted” action using the same ID as the transaction ID. Do not add a second Ads trigger for that action. Pending IDs stay in memory for up to 30 minutes on the current page. No form answers are passed to Ads. Verify the script URL returns JavaScript after releases. Use isolated tests for event behaviour and confirm attribution only with genuine consented enquiries.
