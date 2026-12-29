@@ -574,7 +574,7 @@ test("inclusive floors, exclusive ceilings, open top band and typed exact amount
     }
   }
 });
-test("all 34 service choices get a distinct, bounded low-budget first deliverable", () => {
+test("all 35 service choices get a distinct, bounded low-budget first deliverable", () => {
   const pilots = new Set<string>();
   for (const k of order)
     for (const [id, label] of Object.entries(services[k])) {
@@ -587,7 +587,7 @@ test("all 34 service choices get a distinct, bounded low-budget first deliverabl
       assert.doesNotMatch(JSON.stringify(p.costs), /[£$]/);
       pilots.add(p.phase);
     }
-  assert.equal(pilots.size, 34);
+  assert.equal(pilots.size, 35);
 });
 test("web builds and combined packages start with a wireframe or revised layout below budget", () => {
   for (const query of [
@@ -756,4 +756,92 @@ test("preview keeps project and support separate with no duplicate warnings or u
   const monthly = getRecommendation(journey("support=care"));
   assert.equal(monthly.previewSteps[0].title, monthly.priorities[0]);
   assert.doesNotMatch(monthly.previewMonthly, /included month/);
+});
+
+test("LIFT Host interest appears in the server plan and both messages without pricing or integration promises", async () => {
+  const a = journey("service=lift-host", {
+    industry: "Hotel",
+    goals: ["sales"],
+    approach: "monthly",
+    hostVenue: "Hotel with rooms",
+    hostBookings: "Example Booking",
+    country: "USA",
+  });
+  const res = await post(a);
+  assert.equal(res.status, 200);
+  const { plan: p, preview, sandbox, emailSent } = await res.json();
+  assert.ok(sandbox && !emailSent);
+  assert.equal(p.title, "LIFT Host");
+  assert.deepEqual(p.names, ["LIFT Host"]);
+  assert.match(p.host, /in development/);
+  assert.match(p.host, /Live booking availability depends/);
+  assert.match(p.previewSteps[1].detail, /Example Booking/);
+  assert.doesNotMatch(JSON.stringify(p.costs), /[$£]|web hosting/i);
+  for (const copy of [
+    preview.admin,
+    preview.customer,
+    messages(data(a), p, "rob@example.invalid").customer.text,
+  ]) {
+    for (const fragment of [
+      "LIFT Host",
+      "in development",
+      "Hotel with rooms",
+      "Example Booking",
+      "Weekly training",
+      "monthly report",
+      "Rob",
+      "compatible integration",
+    ])
+      assert.ok(copy.includes(fragment), fragment);
+  }
+  assert.match(preview.admin, /Discuss LIFT Host with the venue/);
+});
+test("LIFT Host stays separate from package work and other monthly support", async () => {
+  for (const query of [
+    "package=launch&support=marketing",
+    "support=care",
+    "package=stratospheric&support=full",
+    "service=chatbots",
+  ]) {
+    const opts = {
+      industry: "Restaurant",
+      goals: ["launch"],
+      initialGBP: "2",
+      monthlyGBP: "2",
+    };
+    const base = getRecommendation(journey(query, opts));
+    const mixed = journey(query + "&service=lift-host", opts);
+    const p = getRecommendation(mixed);
+    assert.equal(p.pkg, base.pkg);
+    assert.equal(p.support, base.support);
+    assert.deepEqual(p.includes, base.includes);
+    assert.deepEqual(p.names, [...base.names, "LIFT Host"]);
+    assert.equal(p.costs["Initial project"], base.costs["Initial project"]);
+    assert.equal(p.costs["Monthly support"], base.costs["Monthly support"]);
+    assert.match(p.costs["LIFT Host"], /separately/);
+    assert.ok(p.previewSteps.some((s) => s.title.includes("LIFT Host")));
+    const body = await (await post(mixed)).json();
+    assert.ok(
+      body.sandbox &&
+        body.preview.admin.includes("LIFT Host") &&
+        body.preview.customer.includes("LIFT Host"),
+    );
+  }
+});
+test("deselecting LIFT Host drops venue details, interest and follow-up from the submission", async () => {
+  const a = journey("service=lift-host,audit", {
+    hostVenue: "Secret venue",
+    hostBookings: "Secret tool",
+    industry: "Pub",
+  });
+  const unselected = { ...a, ai: ["audit"] };
+  assert.equal(clean(unselected).hostVenue, undefined);
+  assert.equal(clean(unselected).hostBookings, undefined);
+  const body = await (await post(unselected)).json();
+  assert.ok(body.sandbox);
+  assert.doesNotMatch(
+    JSON.stringify(body),
+    /LIFT Host|Secret venue|Secret tool/i,
+  );
+  assert.equal((await post({ ...a, ai: ["lift-hosting"] })).status, 400);
 });

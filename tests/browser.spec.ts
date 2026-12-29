@@ -962,3 +962,47 @@ test("the brand gold, honeycomb, card lift and motion preference work together",
   await card.click();
   await expect(card.locator("input")).toBeChecked();
 });
+
+test("mobile visitors can select LIFT Host and submit venue details to the sandbox", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 390, height: 820 });
+  await p.goto("/embed");
+  await p.getByRole("button", { name: /let.s get started/i }).click();
+  await p.locator(".fields.stage .card").first().click();
+  await p.locator("#industry").fill("Pub");
+  await p.locator("#country").fill("United Kingdom");
+  await next(p);
+  await p.getByText("Introduce AI into my business").click();
+  await next(p);
+  await expect(p.locator(".choices.categories .on")).toContainText("LIFT Host");
+  await next(p);
+  const host = p.locator(".choices.ai .card").filter({ hasText: "LIFT Host" });
+  await expect(host.locator("input")).not.toBeChecked();
+  await host.click();
+  await p.locator("#hostVenue").fill("Village pub");
+  await p.locator("#hostBookings").fill("Phone");
+  await next(p);
+  await fill(p);
+  await fill(p);
+  await expect(p.locator(".preview")).toContainText(
+    "LIFT Host is in development",
+  );
+  await expect(p.locator(".preview")).toContainText("Phone");
+  await next(p);
+  await fill(p);
+  await expect(
+    p.locator(".summary").filter({ hasText: "Village pub" }),
+  ).toContainText("LIFT Host");
+  const req = p.waitForRequest((r) => r.url().endsWith("/api/submit"));
+  await next(p);
+  const body = (await req).postDataJSON();
+  expect(body.answers.ai).toEqual(["lift-host"]);
+  expect(body.answers.hostVenue).toBe("Village pub");
+  await expect(p.locator(".result")).toContainText("Preview only");
+  await expect(p.locator(".result")).toContainText("LIFT Host");
+  await expect(p.locator(".result")).toContainText("monthly report");
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
